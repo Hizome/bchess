@@ -117,4 +117,10 @@ mod tests {
         assert_eq!(Piece::WhiteKing.to_fen_char(), 'K');
         assert_eq!(Piece::BlackQueen.to_fen_char(), 'q');
     }
+
+    #[test]
+    fn test_from_fen_char() {
+        assert_eq!(Piece::from_fen_char('K'), Some(Piece::WhiteKing));
+        assert_eq!(Piece::from_fen_char('q'), Some(Piece::BlackQueen));
+    }
 }
