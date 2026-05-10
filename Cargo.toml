@@ -1,0 +1,22 @@
+[package]
+name = "bchess"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+clap = "4.5"
+inquire = "0.7"
+chess = "0.4"
+uci = "0.2"
+image = "0.25"
+viuer = "0.8"
+rusqlite = { version = "0.32", features = ["bundled"] }
+anyhow = "1.0"
+thiserror = "2.0"
+tracing = "0.1"
+tracing-subscriber = "0.3"
+tokio = { version = "1.0", features = ["rt-multi-thread", "sync", "time"] }
+toml = "0.8"
+
+[dev-dependencies]
+tempfile = "3.0"
