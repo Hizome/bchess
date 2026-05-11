@@ -126,6 +126,7 @@ mod tests {
         let options = RenderOptions {
             size: 512,
             show_coordinates: false,
+            flip_board: false,
         };
         let output = renderer
             .render(&Board::starting(), theme.as_ref(), &options)

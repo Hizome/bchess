@@ -308,13 +308,17 @@ fn parse_move_json(json: &str) -> anyhow::Result<Move> {
             '[' if !in_string => depth += 1,
             ']' if !in_string => depth -= 1,
             ',' if !in_string && depth == 0 => {
-                elements.push(content[start..i].trim().to_string());
+                let element = content[start..i].trim();
+                let element = strip_json_string_quotes(element);
+                elements.push(element.to_string());
                 start = i + 1;
             }
             _ => {}
         }
     }
-    elements.push(content[start..].trim().to_string());
+    let element = content[start..].trim();
+    let element = strip_json_string_quotes(element);
+    elements.push(element.to_string());
 
     if elements.len() < 2 {
         anyhow::bail!("invalid move JSON: expected at least 2 elements, got {}", elements.len());
@@ -354,6 +358,14 @@ fn char_to_piece_type(c: char) -> anyhow::Result<PieceType> {
         'N' => Ok(PieceType::Knight),
         'P' => Ok(PieceType::Pawn),
         _ => anyhow::bail!("invalid piece type char: {}", c),
+    }
+}
+
+fn strip_json_string_quotes(s: &str) -> &str {
+    if s.starts_with('"') && s.ends_with('"') {
+        &s[1..s.len() - 1]
+    } else {
+        s
     }
 }
 
