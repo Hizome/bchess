@@ -1,9 +1,10 @@
 use std::path::PathBuf;
 
+use anyhow::Context;
 use image::{ImageBuffer, Rgb, RgbImage};
 
 use crate::domain::{Board, Color, Piece, PieceType, Square};
-use crate::infrastructure::renderer::theme::{BoardColors, Theme};
+use crate::infrastructure::renderer::theme::Theme;
 
 /// Options for rendering a chess board image
 #[derive(Debug, Clone)]
@@ -44,6 +45,10 @@ impl ImageRenderer {
         theme: &dyn Theme,
         _options: &RenderOptions,
     ) -> anyhow::Result<RenderOutput> {
+        if self.size < 64 {
+            anyhow::bail!("Image size must be at least 64 pixels, got {}", self.size);
+        }
+
         let board_colors = theme.board_colors();
         let square_size = self.size / 8;
 
@@ -57,9 +62,9 @@ impl ImageRenderer {
             for file in 0..8 {
                 let is_light = (rank + file) % 2 == 0;
                 let color = if is_light {
-                    parse_hex_color(&board_colors.light_square)
+                    parse_hex_color(&board_colors.light_square)?
                 } else {
-                    parse_hex_color(&board_colors.dark_square)
+                    parse_hex_color(&board_colors.dark_square)?
                 };
 
                 let x = coord_space + (file as u32) * square_size;
@@ -100,12 +105,18 @@ impl Default for ImageRenderer {
 }
 
 /// Parse a hex color string like "#F0D9B5" to RGB values
-fn parse_hex_color(hex: &str) -> Rgb<u8> {
+fn parse_hex_color(hex: &str) -> anyhow::Result<Rgb<u8>> {
     let hex = hex.trim_start_matches('#');
-    let r = u8::from_str_radix(&hex[0..2], 16).unwrap_or(128);
-    let g = u8::from_str_radix(&hex[2..4], 16).unwrap_or(128);
-    let b = u8::from_str_radix(&hex[4..6], 16).unwrap_or(128);
-    Rgb([r, g, b])
+    if hex.len() != 6 {
+        anyhow::bail!("Invalid hex color '{}': must be 6 characters", hex);
+    }
+    let r = u8::from_str_radix(&hex[0..2], 16)
+        .with_context(|| format!("Invalid red component in hex color: {}", &hex[0..2]))?;
+    let g = u8::from_str_radix(&hex[2..4], 16)
+        .with_context(|| format!("Invalid green component in hex color: {}", &hex[2..4]))?;
+    let b = u8::from_str_radix(&hex[4..6], 16)
+        .with_context(|| format!("Invalid blue component in hex color: {}", &hex[4..6]))?;
+    Ok(Rgb([r, g, b]))
 }
 
 /// Draw a single chess square
@@ -128,11 +139,13 @@ fn draw_piece(
 ) -> anyhow::Result<()> {
     // Get piece style from theme
     let piece_style = theme.piece_images().style.clone();
-    let font_size = theme.piece_images().font_size;
 
     // Try to load PNG piece image
     let piece_name = piece_to_filename(&piece);
-    let piece_path = PathBuf::from("assets/pieces")
+    let base_path = std::env::var("BCHESS_ASSETS_DIR")
+        .unwrap_or_else(|_| "assets".to_string());
+    let piece_path = PathBuf::from(base_path)
+        .join("pieces")
         .join(&piece_style)
         .join(format!("{}.png", piece_name));
 
@@ -182,6 +195,7 @@ fn piece_to_filename(piece: &Piece) -> String {
 }
 
 /// Draw piece using Unicode symbol fallback
+#[allow(dead_code)]
 fn draw_piece_fallback(
     img: &mut RgbImage,
     x: u32,
@@ -190,9 +204,7 @@ fn draw_piece_fallback(
     piece: Piece,
     color: &str,
 ) {
-    use image::GenericImageView;
-
-    let symbol = match piece {
+    let _symbol = match piece {
         Piece::WhiteKing => "♔",
         Piece::WhiteQueen => "♕",
         Piece::WhiteRook => "♖",
@@ -209,7 +221,7 @@ fn draw_piece_fallback(
 
     // For simplicity, just draw a colored square as fallback
     // A proper implementation would use a font renderer
-    let rgb = parse_hex_color(color);
+    let rgb = parse_hex_color(color).unwrap_or(Rgb([128, 128, 128]));
     let center_x = x + size / 4;
     let center_y = y + size / 4;
     let marker_size = size / 2;
@@ -224,8 +236,8 @@ fn draw_piece_fallback(
 }
 
 /// Draw board coordinates (a-h, 1-8)
-fn draw_coordinates(img: &mut RgbImage, color: &str, coord_space: u32, square_size: u32) {
-    let rgb = parse_hex_color(color);
+#[allow(dead_code)]
+fn draw_coordinates(_img: &mut RgbImage, _color: &str, _coord_space: u32, _square_size: u32) {
     // Note: Full coordinate drawing would require font rendering
     // For now, we just leave the coordinate space blank (white)
     // A proper implementation would render text using a font crate
