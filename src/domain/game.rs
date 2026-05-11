@@ -4,7 +4,7 @@ use crate::domain::piece::Color;
 use crate::domain::{File, PieceType, Rank, Square};
 use chess::{Board as ChessBoard, BoardStatus, ChessMove, Square as ChessSquare, Piece as ChessPiece};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct GameId(String);
 
 impl GameId {
@@ -95,8 +95,41 @@ impl Game {
         }
     }
 
+    /// Reconstruct a Game from stored data
+    pub fn from_raw(
+        id: GameId,
+        mode: GameMode,
+        player_color: Color,
+        board: Board,
+        history: Vec<Move>,
+        position_history: Vec<String>,
+        status: GameStatus,
+        created_at: std::time::SystemTime,
+        updated_at: std::time::SystemTime,
+    ) -> Self {
+        Game {
+            id,
+            mode,
+            player_color,
+            board,
+            history,
+            position_history,
+            status,
+            created_at,
+            updated_at,
+        }
+    }
+
     pub fn id(&self) -> &GameId {
         &self.id
+    }
+
+    pub fn mode(&self) -> GameMode {
+        self.mode
+    }
+
+    pub fn player_color(&self) -> Color {
+        self.player_color
     }
 
     pub fn board(&self) -> &Board {
@@ -105,6 +138,22 @@ impl Game {
 
     pub fn status(&self) -> GameStatus {
         self.status
+    }
+
+    pub fn history(&self) -> &[Move] {
+        &self.history
+    }
+
+    pub fn position_history(&self) -> &[String] {
+        &self.position_history
+    }
+
+    pub fn created_at(&self) -> std::time::SystemTime {
+        self.created_at
+    }
+
+    pub fn updated_at(&self) -> std::time::SystemTime {
+        self.updated_at
     }
 
     pub fn make_move(&mut self, m: Move) -> Result<(), GameError> {
