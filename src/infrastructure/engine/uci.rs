@@ -52,19 +52,19 @@ impl UciEngineActor {
         let stdin = child.stdin.take().expect("Failed to take stdin");
         let stdout = child.stdout.take().expect("Failed to take stdout");
 
-        let actor = Self {
+        let mut actor = Self {
             child,
             state: EngineState::Idle,
         };
 
         // Spawn the message loop
-        actor.spawn_message_loop(stdin, stdout);
+        Self::spawn_message_loop(&mut actor, stdin, stdout);
 
         Ok(actor)
     }
 
     /// Spawn the async message loop for engine communication
-    fn spawn_message_loop(self, stdin: tokio::process::ChildStdin, stdout: tokio::process::ChildStdout) {
+    fn spawn_message_loop(&mut self, stdin: tokio::process::ChildStdin, stdout: tokio::process::ChildStdout) {
         // We use a simple approach with channels for command processing
         // The actual implementation would spawn a task to handle stdin/stdout
         let _ = (stdin, stdout);
@@ -138,7 +138,7 @@ fn parse_uci_info(line: &str) -> Option<(f64, Vec<String>)> {
                 i += 2;
             }
             "pv" => {
-                pv = parts[i + 1..].to_vec();
+                pv = parts[i + 1..].iter().map(|s| s.to_string()).collect();
                 break;
             }
             _ => {}
