@@ -1,16 +1,15 @@
 use crate::application::make_move::MakeMoveService;
 use crate::application::repository::GameRepository;
 use crate::domain::game::GameId;
-use crate::domain::r#move::Move;
 use crate::presentation::cli::MoveCmd;
 
 /// Execute the move command
 pub fn execute_move<R: GameRepository>(
     matches: &MoveCmd,
-    repo: &R,
+    repo: R,
     game_id: &GameId,
 ) -> anyhow::Result<()> {
-    let mv = matches.mv.as_ref()
+    let mv = matches.as_ref()
         .ok_or_else(|| anyhow::anyhow!("Move not provided. Use --mv <move>"))?;
 
     // Get the current game
@@ -18,7 +17,7 @@ pub fn execute_move<R: GameRepository>(
         .ok_or_else(|| anyhow::anyhow!("Game not found"))?;
 
     // Execute the move using the application service
-    let mut service = MakeMoveService::new(repo.clone());
+    let mut service = MakeMoveService::new(repo);
     let updated_game = service.execute(game_id.clone(), mv)?;
 
     println!("Move {} accepted.", mv);

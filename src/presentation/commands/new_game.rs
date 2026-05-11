@@ -6,20 +6,20 @@ use crate::domain::piece::Color;
 use crate::presentation::cli::NewCmd;
 
 /// Execute the new game command
-pub fn execute_new_game<R: GameRepository>(matches: &NewCmd, repo: &R) -> anyhow::Result<Game> {
+pub fn execute_new_game<R: GameRepository>(matches: &NewCmd, repo: R) -> anyhow::Result<Game> {
     // Determine game mode from CLI argument or prompt interactively
-    let mode = match &matches.mode {
+    let mode = match matches {
         Some(m) => parse_game_mode(m)?,
         None => {
             let mode_options = vec!["pvp", "pve", "eve"];
-            let selected = Select::new("Select game mode:", mode_options, "Which game mode would you like to play?").prompt()?;
+            let selected = Select::new("Select game mode:", mode_options).prompt()?;
             parse_game_mode(selected)?
         }
     };
 
     // Prompt for player color
     let color_options = vec!["White", "Black"];
-    let color_selection = Select::new("Choose your color:", color_options.clone(), "Which color would you like to play?").prompt()?;
+    let color_selection = Select::new("Choose your color:", color_options.clone()).prompt()?;
     let player_color = match color_selection {
         "White" => Color::White,
         "Black" => Color::Black,
@@ -27,7 +27,7 @@ pub fn execute_new_game<R: GameRepository>(matches: &NewCmd, repo: &R) -> anyhow
     };
 
     // Create the game using the application service
-    let mut service = NewGameService::new(repo.clone());
+    let mut service = NewGameService::new(repo);
     let game = service.execute(mode, player_color)?;
 
     println!("Created new game: {}", game.id().as_str());

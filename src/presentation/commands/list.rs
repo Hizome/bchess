@@ -6,7 +6,7 @@ use crate::presentation::cli::ListCmd;
 pub fn execute_list<R: GameRepository>(matches: &ListCmd, repo: &R) -> anyhow::Result<()> {
     let games = repo.find_all()?;
 
-    let status_filter = matches.status.as_ref();
+    let status_filter = matches.as_ref();
 
     let filtered_games: Vec<_> = if let Some(status) = status_filter {
         let status = status.to_lowercase();
