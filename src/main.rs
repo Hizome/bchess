@@ -34,6 +34,18 @@ fn new_game<R: GameRepository>(
     Ok(())
 }
 
+/// Find the active (ongoing) game from the repository
+fn find_active_game<R: GameRepository>(repo: &R) -> anyhow::Result<crate::domain::game::GameId> {
+    use crate::domain::game::GameStatus;
+
+    let games = repo.find_all()?;
+    let active_game = games
+        .into_iter()
+        .find(|g| g.status() == GameStatus::Ongoing)
+        .ok_or_else(|| anyhow::anyhow!("No active game found. Use 'new' to create a game first."))?;
+    Ok(active_game.id().clone())
+}
+
 /// Wrapper for move_piece command
 fn move_piece<R: GameRepository>(
     mv: Option<String>,
@@ -102,16 +114,12 @@ async fn main() -> anyhow::Result<()> {
     match cli {
         Cli::New { mode } => new_game(mode, repo)?,
         Cli::Move { mv } => {
-            let games = repo.find_all()?;
-            let active_game = games.first()
-                .ok_or_else(|| anyhow::anyhow!("No active game found. Use 'new' to create a game first."))?;
-            move_piece(mv, repo, active_game.id())?
+            let game_id = find_active_game(&repo)?;
+            move_piece(mv, repo, &game_id)?
         }
         Cli::Show { blind } => {
-            let games = repo.find_all()?;
-            let active_game = games.first()
-                .ok_or_else(|| anyhow::anyhow!("No active game found. Use 'new' to create a game first."))?;
-            show_board(blind, &repo, active_game.id(), &renderer, theme_loader.load("lichess")?)?
+            let game_id = find_active_game(&repo)?;
+            show_board(blind, &repo, &game_id, &renderer, theme_loader.load("lichess")?)?
         }
         Cli::List { status } => list_games(status, &repo)?,
         Cli::Analyze { depth } => analyze_board(depth, &repo, None)?,
