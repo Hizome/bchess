@@ -119,6 +119,38 @@ impl Square {
     }
 }
 
+impl File {
+    pub fn from_index(idx: usize) -> Self {
+        match idx {
+            0 => File::A,
+            1 => File::B,
+            2 => File::C,
+            3 => File::D,
+            4 => File::E,
+            5 => File::F,
+            6 => File::G,
+            7 => File::H,
+            _ => File::A,
+        }
+    }
+}
+
+impl Rank {
+    pub fn from_index(idx: usize) -> Self {
+        match idx {
+            0 => Rank::One,
+            1 => Rank::Two,
+            2 => Rank::Three,
+            3 => Rank::Four,
+            4 => Rank::Five,
+            5 => Rank::Six,
+            6 => Rank::Seven,
+            7 => Rank::Eight,
+            _ => Rank::One,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

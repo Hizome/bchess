@@ -433,6 +433,10 @@ impl Move {
     pub fn to(&self) -> Square {
         self.to
     }
+
+    pub fn promotion(&self) -> Option<PieceType> {
+        self.promotion
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

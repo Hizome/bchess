@@ -1,4 +1,5 @@
-use crate::domain::{Color, File, Piece, Rank, Square};
+use crate::domain::r#move::Move;
+use crate::domain::{Color, File, Piece, PieceType, Rank, Square};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Board {
@@ -261,6 +262,126 @@ impl Board {
 
     pub fn fullmove_number(&self) -> u32 {
         self.fullmove_number
+    }
+
+    pub fn make_move(&mut self, m: Move) {
+        let from = m.from();
+        let to = m.to();
+        let promotion = m.promotion();
+
+        // Get the piece at the from square
+        let piece = self.squares[from.rank_index()][from.file_index()].take();
+
+        if let Some(mut piece) = piece {
+            // Handle promotion
+            if let Some(promotion_piece) = promotion {
+                piece = match (piece.who(), promotion_piece) {
+                    (Color::White, PieceType::Queen) => Piece::WhiteQueen,
+                    (Color::White, PieceType::Rook) => Piece::WhiteRook,
+                    (Color::White, PieceType::Bishop) => Piece::WhiteBishop,
+                    (Color::White, PieceType::Knight) => Piece::WhiteKnight,
+                    (Color::Black, PieceType::Queen) => Piece::BlackQueen,
+                    (Color::Black, PieceType::Rook) => Piece::BlackRook,
+                    (Color::Black, PieceType::Bishop) => Piece::BlackBishop,
+                    (Color::Black, PieceType::Knight) => Piece::BlackKnight,
+                    _ => piece,
+                };
+            }
+
+            // Handle castling - move the rook
+            if piece.piece_type() == PieceType::King {
+                let from_file = from.file_index();
+                let to_file = to.file_index();
+                if (from_file == 4 && to_file == 6) || (from_file == 4 && to_file == 2) {
+                    // Kingside or queenside castling
+                    let rook_from_file = if to_file == 6 { 7 } else { 0 };
+                    let rook_to_file = if to_file == 6 { 5 } else { 3 };
+                    let rank = from.rank_index();
+                    let rook = self.squares[rank][rook_from_file].take();
+                    if let Some(rook_piece) = rook {
+                        self.squares[rank][rook_to_file] = Some(rook_piece);
+                    }
+                }
+            }
+
+            // Place the piece on the destination square
+            self.squares[to.rank_index()][to.file_index()] = Some(piece);
+        }
+
+        // Handle en passant capture
+        if piece.map_or(false, |p| p.piece_type() == PieceType::Pawn) {
+            let from_file = from.file_index();
+            let to_file = to.file_index();
+            if from_file != to_file && self.squares[to.rank_index()][to_file].is_none() {
+                // This was an en passant capture - remove the captured pawn
+                let captured_pawn_rank = from.rank_index();
+                self.squares[captured_pawn_rank][to_file] = None;
+            }
+        }
+
+        // Update castling rights
+        match piece {
+            Some(Piece::WhiteKing) => {
+                self.castling_rights.white_kingside = false;
+                self.castling_rights.white_queenside = false;
+            }
+            Some(Piece::BlackKing) => {
+                self.castling_rights.black_kingside = false;
+                self.castling_rights.black_queenside = false;
+            }
+            Some(Piece::WhiteRook) => {
+                if from.rank_index() == 0 {
+                    match from.file_index() {
+                        0 => self.castling_rights.white_queenside = false,
+                        7 => self.castling_rights.white_kingside = false,
+                        _ => {}
+                    }
+                }
+            }
+            Some(Piece::BlackRook) => {
+                if from.rank_index() == 7 {
+                    match from.file_index() {
+                        0 => self.castling_rights.black_queenside = false,
+                        7 => self.castling_rights.black_kingside = false,
+                        _ => {}
+                    }
+                }
+            }
+            _ => {}
+        }
+
+        // Update en passant square
+        if piece.map_or(false, |p| p.piece_type() == PieceType::Pawn) {
+            let from_rank = from.rank_index();
+            let to_rank = to.rank_index();
+            if (from_rank == 1 && to_rank == 3) || (from_rank == 6 && to_rank == 4) {
+                // Double pawn push - set en passant square
+                let ep_rank = if from_rank == 1 { 2 } else { 5 };
+                self.en_passant_square = Some(Square::new(
+                    File::from_index(from.file_index()),
+                    Rank::from_index(ep_rank),
+                ));
+            } else {
+                self.en_passant_square = None;
+            }
+        } else {
+            self.en_passant_square = None;
+        }
+
+        // Update halfmove clock
+        if piece.map_or(false, |p| p.piece_type() == PieceType::Pawn) {
+            self.halfmove_clock = 0;
+        } else {
+            self.halfmove_clock += 1;
+        }
+
+        // Update fullmove number
+        if self.side_to_move == Color::Black {
+            self.fullmove_number += 1;
+        }
+
+        // Toggle side to move
+        self.side_to_move = self.side_to_move.opposite();
     }
 }
 
