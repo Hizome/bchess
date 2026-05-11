@@ -10,11 +10,12 @@
 | CLI框架 | clap 4.5 | 主流，类型安全 |
 | 交互提示 | inquire | PRD要求 |
 | 棋类规则 | chess 0.4 | Rust主流棋类库 |
-| 图片渲染 | image 0.25 + rusttype | 高质量Unicode棋子渲染 |
+| 图片渲染 | image 0.25 | PNG图片加载 |
 | 终端显示 | viuer | 支持inline图片 |
 | 数据库 | SQLite (rusqlite) | 多游戏管理，数据稳健 |
 | 日志 | tracing + tracing-subscriber | 结构化日志 |
 | 错误处理 | anyhow + thiserror | Rust最佳实践 |
+| 主题配置 | toml | TOML解析 |
 
 ## 二、整体架构
 
@@ -80,13 +81,22 @@ pub trait UciEngine: Send + Sync {
 
 ```rust
 pub trait BoardRenderer: Send + Sync {
-    fn render(&self, board: &Board, options: &RenderOptions) -> Result<RenderOutput>;
+    fn render(&self, board: &Board, theme: &dyn Theme, options: &RenderOptions) -> Result<RenderOutput>;
 }
 
 pub enum RenderOutput {
     Image(Vec<u8>),  // PNG bytes
     Text(String),     // Unicode/ASCII
 }
+
+pub struct RenderOptions {
+    pub flip_board: bool,           // 是否翻转棋盘
+    pub show_coordinates: bool,
+    pub highlight_last_move: bool,
+    pub highlight_check: bool,
+    pub show_arrow: Option<SquarePair>,  // 可选箭头
+}
+```
 ```
 
 ## 四、数据模型
@@ -158,6 +168,104 @@ CREATE TABLE config (
 - rusttype渲染Unicode棋子
 - 高亮最后一步、将军状态
 
+## 六（二）、主题系统架构
+
+### 资源目录结构
+```
+assets/
+├── pieces/                    # 棋子PNG图片
+│   ├── lichess/              # lichess主题棋子
+│   │   ├── wK.png            # 白王
+│   │   ├── wQ.png            # 白后
+│   │   ├── wR.png            # 白车
+│   │   ├── wB.png            # 白象
+│   │   ├── wN.png            # 白马
+│   │   ├── wP.png            # 白兵
+│   │   ├── bK.png            # 黑王
+│   │   ├── bQ.png            # 黑后
+│   │   ├── bR.png            # 黑车
+│   │   ├── bB.png            # 黑象
+│   │   ├── bN.png            # 黑马
+│   │   └── bP.png            # 黑兵
+│   └── classic/              # classic主题棋子
+│       └── ...
+└── themes/                    # 主题配置（TOML）
+    ├── lichess.toml          # lichess主题
+    ├── classic.toml          # 经典主题
+    └── modern.toml           # 现代主题
+```
+
+### 主题配置格式（TOML）
+```toml
+[board]
+light_square = "#F0D9B5"      # 浅色方格
+dark_square = "#B58863"       # 深色方格
+border_color = "#2D2D2D"      # 边框颜色
+
+[highlight]
+last_move = "#7B61FF40"      # 最后一步高亮（半透明紫色）
+check = "#FF000060"          # 将军高亮（半透明红色）
+selected = "#177DDC40"       # 选中方格（半透明蓝色）
+
+[pieces]
+style = "lichess"             # 棋子风格目录名
+font_size = 48               # 文字模式下字体大小
+
+[annotation]
+arrow_color = "#15781B"       # 箭头颜色
+coordinates = true           # 是否显示坐标
+coordinate_color = "#2D2D2D" # 坐标颜色
+
+[info_bar]
+show_fen = true
+show_last_move = true
+show_game_status = true
+```
+
+### Theme Trait设计
+```rust
+pub trait Theme: Send + Sync {
+    fn name(&self) -> &str;
+    fn board_colors(&self) -> BoardColors;
+    fn highlight_colors(&self) -> HighlightColors;
+    fn piece_images(&self) -> &PieceImages;  // 路径到PNG文件
+    fn annotation_options(&self) -> AnnotationOptions;
+}
+
+pub struct PieceImages {
+    pub white_king: PathBuf,
+    pub white_queen: PathBuf,
+    pub white_rook: PathBuf,
+    pub white_bishop: PathBuf,
+    pub white_knight: PathBuf,
+    pub white_pawn: PathBuf,
+    pub black_king: PathBuf,
+    pub black_queen: PathBuf,
+    pub black_rook: PathBuf,
+    pub black_bishop: PathBuf,
+    pub black_knight: PathBuf,
+    pub black_pawn: PathBuf,
+}
+```
+
+### 主题加载器
+```rust
+pub struct ThemeLoader {
+    assets_dir: PathBuf,
+}
+
+impl ThemeLoader {
+    pub fn load(&self, name: &str) -> Result<Box<dyn Theme>>;
+    pub fn list_themes(&self) -> Result<Vec<String>>;
+    pub fn reload(&self) -> Result<()>;  // 热重载支持
+}
+```
+
+### 主题优先级
+1. 用户自定义主题（`~/.bchess/themes/`）
+2. 内置主题（`assets/themes/`）
+3. 默认主题（lichess）
+
 ## 七、错误处理策略
 
 ```rust
@@ -189,6 +297,12 @@ presentation/   → 命令行集成测试
 
 ```bash
 cargo init --name bchess
-cargo add clap@4.5 inquire chess uci image rusttype viuer rusqlite anyhow thiserror tracing tracing-subscriber tokio
+cargo add clap@4.5 inquire chess uci image viuer rusqlite anyhow thiserror tracing tracing-subscriber tokio toml
 cargo add --dev tempfile  # for testing
 ```
+
+## 十、静态资源
+
+项目自带内置主题和棋子图片，放在 `assets/` 目录下：
+- 用户可自定义添加主题到 `~/.bchess/themes/`
+- 用户可自定义棋子图片到 `~/.bchess/pieces/<theme>/`
