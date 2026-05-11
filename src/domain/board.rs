@@ -52,6 +52,14 @@ impl CastlingRights {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParseFenError;
 
+impl std::fmt::Display for ParseFenError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "failed to parse FEN string")
+    }
+}
+
+impl std::error::Error for ParseFenError {}
+
 impl Board {
     pub fn starting() -> Self {
         // Create empty board
