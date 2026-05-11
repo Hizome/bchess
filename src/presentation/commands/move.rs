@@ -17,9 +17,6 @@ pub fn execute_move<R: GameRepository>(
     let mut game = repo.find_by_id(game_id)?
         .ok_or_else(|| anyhow::anyhow!("Game not found"))?;
 
-    // Parse the move
-    let parsed_move = Move::from_san(mv, game.board())?;
-
     // Execute the move using the application service
     let mut service = MakeMoveService::new(repo.clone());
     let updated_game = service.execute(game_id.clone(), mv)?;
