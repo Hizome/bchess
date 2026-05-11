@@ -11,6 +11,7 @@ use crate::infrastructure::renderer::theme::Theme;
 pub struct RenderOptions {
     pub size: u32,
     pub show_coordinates: bool,
+    pub flip_board: bool,
 }
 
 impl Default for RenderOptions {
@@ -18,6 +19,7 @@ impl Default for RenderOptions {
         Self {
             size: 512,
             show_coordinates: true,
+            flip_board: false,
         }
     }
 }
