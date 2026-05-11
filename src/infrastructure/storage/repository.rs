@@ -418,8 +418,9 @@ fn system_time_to_string(time: std::time::SystemTime) -> String {
 
 fn string_to_system_time(s: &str) -> anyhow::Result<std::time::SystemTime> {
     let s = s.trim();
+    let s = s.strip_suffix('Z').unwrap_or(s);
     let (secs_str, nanos_str) = if let Some(pos) = s.find('.') {
-        (&s[..pos], &s[pos + 1..s.len() - 1]) // Remove 'Z' at end
+        (&s[..pos], &s[pos + 1..])
     } else {
         anyhow::bail!("invalid timestamp format: {}", s);
     };
