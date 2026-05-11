@@ -12,8 +12,24 @@ pub struct ThemeLoader {
 }
 
 impl ThemeLoader {
+    /// Creates a new ThemeLoader with default directories
+    ///
+    /// Assets are loaded from the `assets/themes` directory relative to the crate root.
+    /// User themes are loaded from `~/.bchess/themes/`.
+    pub fn new() -> Self {
+        let assets_dir = PathBuf::from("assets/themes");
+        let user_dir = std::env::var("HOME")
+            .ok()
+            .map(|h| PathBuf::from(h).join(".bchess/themes"))
+            .unwrap_or_else(|| PathBuf::from(".bchess/themes"));
+        Self {
+            assets_dir,
+            user_dir,
+        }
+    }
+
     /// Creates a new ThemeLoader with the given assets and user directories
-    pub fn new(assets_dir: PathBuf, user_dir: PathBuf) -> Self {
+    pub fn with_dirs(assets_dir: PathBuf, user_dir: PathBuf) -> Self {
         Self {
             assets_dir,
             user_dir,
@@ -137,7 +153,7 @@ show_game_status = true\n\
         let mut file = fs::File::create(&theme_path).unwrap();
         file.write_all(create_test_config().as_bytes()).unwrap();
 
-        let loader = ThemeLoader::new(assets_dir, PathBuf::from("/nonexistent"));
+        let loader = ThemeLoader::with_dirs(assets_dir, PathBuf::from("/nonexistent"));
 
         let theme = loader.load("test").unwrap();
         assert_eq!(theme.name(), "test");
@@ -153,7 +169,7 @@ show_game_status = true\n\
         fs::File::create(assets_dir.join("theme1.toml")).unwrap();
         fs::File::create(assets_dir.join("theme2.toml")).unwrap();
 
-        let loader = ThemeLoader::new(assets_dir, PathBuf::from("/nonexistent"));
+        let loader = ThemeLoader::with_dirs(assets_dir, PathBuf::from("/nonexistent"));
 
         let themes = loader.list_themes().unwrap();
         assert!(themes.contains(&"theme1".to_string()));
