@@ -240,6 +240,54 @@ impl Board {
         )
     }
 
+    /// Returns a position key for repetition detection.
+    /// This is the FEN without halfmove clock and fullmove number.
+    pub fn position_key(&self) -> String {
+        // Piece placement (ranks 8 to 1)
+        let mut placement = String::new();
+        for rank in (0..8).rev() {
+            let mut empty_count = 0;
+            for file in 0..8 {
+                match self.squares[rank][file] {
+                    Some(piece) => {
+                        if empty_count > 0 {
+                            placement.push_str(&empty_count.to_string());
+                            empty_count = 0;
+                        }
+                        placement.push(piece.to_fen_char());
+                    }
+                    None => {
+                        empty_count += 1;
+                    }
+                }
+            }
+            if empty_count > 0 {
+                placement.push_str(&empty_count.to_string());
+            }
+            if rank > 0 {
+                placement.push('/');
+            }
+        }
+
+        // Side to move
+        let stm = match self.side_to_move {
+            Color::White => "w",
+            Color::Black => "b",
+        };
+
+        // Castling rights
+        let castling = self.castling_rights.to_fen();
+
+        // En passant square
+        let en_passant = match self.en_passant_square {
+            Some(sq) => sq.to_fen(),
+            None => String::from("-"),
+        };
+
+        // Position key excludes halfmove clock and fullmove number
+        format!("{} {} {} {}", placement, stm, castling, en_passant)
+    }
+
     pub fn piece_at(&self, sq: Square) -> Option<Piece> {
         self.squares[sq.rank_index()][sq.file_index()]
     }
