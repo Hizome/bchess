@@ -120,6 +120,63 @@ impl Move {
             return Ok(Move::new(from, to, promotion_piece));
         }
 
+        // Handle pawn captures: exd5, dxc4, etc.
+        // Format: <from_file>x<to_square>
+        if target.len() == 4 && target.contains('x') {
+            let parts: Vec<&str> = target.split('x').collect();
+            if parts.len() == 2 {
+                let from_file_char = parts[0].chars().next().ok_or(ParseSanError)?;
+                let from_file = match from_file_char {
+                    'a' => File::A,
+                    'b' => File::B,
+                    'c' => File::C,
+                    'd' => File::D,
+                    'e' => File::E,
+                    'f' => File::F,
+                    'g' => File::G,
+                    'h' => File::H,
+                    _ => return Err(ParseSanError),
+                };
+                let to = Square::from_fen(parts[1]).ok_or(ParseSanError)?;
+
+                // For a pawn capture, find the pawn on the from_file that can capture on to
+                // Pawns capture diagonally (forward-left or forward-right)
+                let from = match board.side_to_move() {
+                    Color::White => {
+                        // White pawns move up (from lower to higher ranks)
+                        // Capture from e-file to d5 means pawn on e4 captures on d5
+                        // So the from rank is one less than to rank
+                        let to_rank_idx = to.rank_index();
+                        if to_rank_idx == 0 {
+                            return Err(ParseSanError);
+                        }
+                        let from_rank_idx = to_rank_idx - 1;
+                        let from_sq = Square::new(from_file, rank_index_to_rank(from_rank_idx));
+                        if board.piece_at(from_sq) == Some(Piece::WhitePawn) {
+                            from_sq
+                        } else {
+                            return Err(ParseSanError);
+                        }
+                    }
+                    Color::Black => {
+                        // Black pawns move down (from higher to lower ranks)
+                        let to_rank_idx = to.rank_index();
+                        if to_rank_idx == 7 {
+                            return Err(ParseSanError);
+                        }
+                        let from_rank_idx = to_rank_idx + 1;
+                        let from_sq = Square::new(from_file, rank_index_to_rank(from_rank_idx));
+                        if board.piece_at(from_sq) == Some(Piece::BlackPawn) {
+                            from_sq
+                        } else {
+                            return Err(ParseSanError);
+                        }
+                    }
+                };
+                return Ok(Move::new(from, to, promotion_piece));
+            }
+        }
+
         // Handle pawn moves: e4, e5, e8 (with promotion), etc.
         // Format: TargetSquare for pawn moves
         if target.len() == 2 || target.len() == 3 {
@@ -316,6 +373,39 @@ impl Move {
                 PieceType::Pawn => unreachable!(),
             };
             san.push(piece_char);
+
+            // Add 'x' for captures (only if opponent's piece is there)
+            if let Some(captured_piece) = board.piece_at(to) {
+                let moving_color = board.side_to_move();
+                if captured_piece.who() != moving_color {
+                    san.push('x');
+                }
+            }
+        } else {
+            // Pawn moves
+            // Capture if there's an opponent's piece at destination (and not promotion)
+            let is_capture = if let Some(captured_piece) = board.piece_at(to) {
+                let moving_color = board.side_to_move();
+                captured_piece.who() != moving_color && self.promotion.is_none()
+            } else {
+                false
+            };
+            if is_capture {
+                // Pawn capture: <file>x<square>
+                let from_file = file_index_to_file(from.file_index());
+                let from_file_char = match from_file {
+                    File::A => 'a',
+                    File::B => 'b',
+                    File::C => 'c',
+                    File::D => 'd',
+                    File::E => 'e',
+                    File::F => 'f',
+                    File::G => 'g',
+                    File::H => 'h',
+                };
+                san.push(from_file_char);
+                san.push('x');
+            }
         }
 
         san.push_str(&to.to_fen());
@@ -450,5 +540,36 @@ mod tests {
         // Test to_san for Qd1
         let m = Move::new(Square::new(File::D, Rank::One), Square::new(File::D, Rank::One), None);
         assert_eq!(m.to_san(&board), "Qd1");
+    }
+
+    #[test]
+    fn test_pawn_capture_san() {
+        // Set up a board state where white pawn on e4 can capture on d5
+        // FEN: white pawn at e4, black pawn at d5 (lowercase p), white to move
+        let fen = "rnbqkbnr/pppppppp/8/3p4/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 1";
+        let board = Board::from_fen(fen).unwrap();
+
+        // Test parsing exd5 (pawn on e-file captures on d5)
+        let m = Move::from_san("exd5", &board).unwrap();
+        assert_eq!(m.from(), Square::new(File::E, Rank::Four));
+        assert_eq!(m.to(), Square::new(File::D, Rank::Five));
+
+        // Test to_san for pawn capture
+        let m = Move::new(Square::new(File::E, Rank::Four), Square::new(File::D, Rank::Five), None);
+        assert_eq!(m.to_san(&board), "exd5");
+
+        // Set up board where black pawn on d5 can capture on e4
+        // FEN: white pawn at e4, black pawn at d5, black to move
+        let fen2 = "rnbqkbnr/pppppppp/8/3p4/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
+        let board2 = Board::from_fen(fen2).unwrap();
+
+        // Test parsing dxe4 (pawn on d-file captures on e4)
+        let m = Move::from_san("dxe4", &board2).unwrap();
+        assert_eq!(m.from(), Square::new(File::D, Rank::Five));
+        assert_eq!(m.to(), Square::new(File::E, Rank::Four));
+
+        // Test to_san for black pawn capture
+        let m = Move::new(Square::new(File::D, Rank::Five), Square::new(File::E, Rank::Four), None);
+        assert_eq!(m.to_san(&board2), "dxe4");
     }
 }
