@@ -25,6 +25,7 @@ impl Default for RenderOptions {
 /// Output from the renderer
 pub enum RenderOutput {
     Image(RgbImage),
+    Text(String),
 }
 
 /// Image renderer that generates PNG chess board images
