@@ -43,6 +43,8 @@ impl Move {
 
     pub fn from_san(san: &str, board: &Board) -> Result<Self, ParseSanError> {
         let san = san.trim();
+        // Strip check/checkmate suffix
+        let san = san.strip_suffix('+').or_else(|| san.strip_suffix('#')).unwrap_or(san);
 
         // Handle castling
         if san == "O-O" {
@@ -101,6 +103,9 @@ impl Move {
         if is_piece_move {
             let piece_char = piece_char.unwrap();
             let target_square_str = &target[1..];
+
+            // Handle capture notation for piece moves: Qxf7, Nxd5, etc.
+            let target_square_str = target_square_str.strip_prefix('x').unwrap_or(target_square_str);
 
             // Get target square
             let to = Square::from_fen(target_square_str).ok_or(ParseSanError)?;
@@ -219,14 +224,14 @@ impl Move {
                     // Black pawns move from higher to lower ranks
                     let rank_idx = to.rank_index();
                     if rank_idx == 4 {
-                        // Could be from rank 5 (one square) or rank 6 (two squares)
-                        let from_sq_five = Square::new(file, Rank::Five);
-                        if board.piece_at(from_sq_five) == Some(Piece::BlackPawn) {
-                            from_sq_five
+                        // Could be from rank 6 (one square) or rank 7 (two squares)
+                        let from_sq_six = Square::new(file, Rank::Six);
+                        if board.piece_at(from_sq_six) == Some(Piece::BlackPawn) {
+                            from_sq_six
                         } else {
-                            let from_sq_six = Square::new(file, Rank::Six);
-                            if board.piece_at(from_sq_six) == Some(Piece::BlackPawn) {
-                                from_sq_six
+                            let from_sq_seven = Square::new(file, Rank::Seven);
+                            if board.piece_at(from_sq_seven) == Some(Piece::BlackPawn) {
+                                from_sq_seven
                             } else {
                                 return Err(ParseSanError);
                             }

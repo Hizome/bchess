@@ -127,6 +127,10 @@ mod tests {
             size: 512,
             show_coordinates: false,
             flip_board: false,
+            last_move: None,
+            check_square: None,
+            info_text: None,
+            board_theme: None,
         };
         let output = renderer
             .render(&Board::starting(), theme.as_ref(), &options)

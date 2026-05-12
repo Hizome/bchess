@@ -99,8 +99,9 @@ fn show_board<R: GameRepository>(
     game_id: &crate::domain::game::GameId,
     renderer: &dyn BoardRenderer,
     theme: Box<dyn infrastructure::renderer::Theme>,
+    board_theme: Option<String>,
 ) -> anyhow::Result<()> {
-    execute_show(blind, flip, repo, game_id, renderer, theme.as_ref())?;
+    execute_show(blind, flip, repo, game_id, renderer, theme.as_ref(), board_theme)?;
     Ok(())
 }
 
@@ -204,7 +205,8 @@ async fn main() -> anyhow::Result<()> {
         }
         Cli::Show { blind, flip } => {
             let game_id = find_current_game(&repo, &config)?;
-            show_board(blind, flip, &repo, &game_id, &ImageRenderer::new(), theme_loader.load(&config.board_theme)?)?
+            let board_theme = if config.board_theme == "lichess" { None } else { Some(config.board_theme.clone()) };
+            show_board(blind, flip, &repo, &game_id, &ImageRenderer::new(), theme_loader.load("lichess")?, board_theme)?
         }
         Cli::List { status } => list_games(status, &repo)?,
         Cli::Analyze { depth, lines, engine } => {

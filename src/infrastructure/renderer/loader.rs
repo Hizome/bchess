@@ -3,45 +3,34 @@ use std::path::PathBuf;
 
 use anyhow::Context;
 
+use crate::infrastructure::embedded_assets;
 use super::theme::{DefaultTheme, Theme, ThemeConfig};
 
-/// Loads themes from user and built-in directories
+/// Loads themes from embedded data or user directory
 pub struct ThemeLoader {
-    assets_dir: PathBuf,
     user_dir: PathBuf,
 }
 
 impl ThemeLoader {
-    /// Creates a new ThemeLoader with default directories
-    ///
-    /// Assets are loaded from the `assets/themes` directory relative to the crate root.
-    /// User themes are loaded from `~/.bchess/themes/`.
+    /// Creates a new ThemeLoader
     pub fn new() -> Self {
-        let assets_dir = PathBuf::from("assets/themes");
         let user_dir = std::env::var("HOME")
             .ok()
             .map(|h| PathBuf::from(h).join(".bchess/themes"))
             .unwrap_or_else(|| PathBuf::from(".bchess/themes"));
-        Self {
-            assets_dir,
-            user_dir,
-        }
+        Self { user_dir }
     }
 
-    /// Creates a new ThemeLoader with the given assets and user directories
-    pub fn with_dirs(assets_dir: PathBuf, user_dir: PathBuf) -> Self {
-        Self {
-            assets_dir,
-            user_dir,
-        }
+    /// Creates a new ThemeLoader with the given user directory
+    pub fn with_dirs(_assets_dir: PathBuf, user_dir: PathBuf) -> Self {
+        Self { user_dir }
     }
 
     /// Loads a theme by name
     ///
     /// Search order:
     /// 1. User directory: ~/.bchess/themes/
-    /// 2. Built-in assets: assets/themes/
-    /// 3. Default "lichess" theme
+    /// 2. Embedded themes
     pub fn load(&self, name: &str) -> anyhow::Result<Box<dyn Theme>> {
         // Try user directory first
         let user_theme_path = self.user_dir.join(format!("{}.toml", name));
@@ -49,19 +38,19 @@ impl ThemeLoader {
             return self.load_from_file(&user_theme_path, name);
         }
 
-        // Try assets directory
-        let asset_theme_path = self.assets_dir.join(format!("{}.toml", name));
-        if asset_theme_path.exists() {
-            return self.load_from_file(&asset_theme_path, name);
-        }
-
-        // Fall back to default lichess theme
-        let default_path = self.assets_dir.join("lichess.toml");
-        if default_path.exists() {
-            return self.load_from_file(&default_path, "lichess");
+        // Load from embedded themes
+        if name == "lichess" {
+            return self.load_embedded("lichess");
         }
 
         anyhow::bail!("Theme '{}' not found", name)
+    }
+
+    fn load_embedded(&self, name: &str) -> anyhow::Result<Box<dyn Theme>> {
+        let content = embedded_assets::themes::LICHESS_THEME;
+        let config: ThemeConfig = toml::from_str(content)
+            .context("Failed to parse embedded lichess theme")?;
+        Ok(Box::new(DefaultTheme::from_config(config).with_name(name.to_string())))
     }
 
     fn load_from_file(&self, path: &PathBuf, name: &str) -> anyhow::Result<Box<dyn Theme>> {
@@ -76,22 +65,10 @@ impl ThemeLoader {
 
     /// Lists all available themes
     pub fn list_themes(&self) -> anyhow::Result<Vec<String>> {
-        let mut themes = Vec::new();
+        let mut themes = vec!["lichess".to_string()];
 
         // List themes from user directory
         if let Ok(entries) = fs::read_dir(&self.user_dir) {
-            for entry in entries.flatten() {
-                if let Some(name) = entry.file_name().to_str() {
-                    if name.ends_with(".toml") {
-                        let theme_name = name.trim_end_matches(".toml").to_string();
-                        themes.push(theme_name);
-                    }
-                }
-            }
-        }
-
-        // List themes from assets directory
-        if let Ok(entries) = fs::read_dir(&self.assets_dir) {
             for entry in entries.flatten() {
                 if let Some(name) = entry.file_name().to_str() {
                     if name.ends_with(".toml") {
@@ -144,16 +121,23 @@ show_game_status = true\n\
     }
 
     #[test]
-    fn test_load_theme_from_assets() {
-        let temp_dir = TempDir::new().unwrap();
-        let assets_dir = temp_dir.path().join("themes");
-        fs::create_dir_all(&assets_dir).unwrap();
+    fn test_load_embedded_lichess_theme() {
+        let loader = ThemeLoader::new();
+        let theme = loader.load("lichess").unwrap();
+        assert_eq!(theme.name(), "lichess");
+        assert_eq!(theme.board_colors().light_square, "#F0D9B5");
+    }
 
-        let theme_path = assets_dir.join("test.toml");
+    #[test]
+    fn test_load_user_theme() {
+        let temp_dir = TempDir::new().unwrap();
+        let user_dir = temp_dir.path().to_path_buf();
+
+        let theme_path = user_dir.join("test.toml");
         let mut file = fs::File::create(&theme_path).unwrap();
         file.write_all(create_test_config().as_bytes()).unwrap();
 
-        let loader = ThemeLoader::with_dirs(assets_dir, PathBuf::from("/nonexistent"));
+        let loader = ThemeLoader::with_dirs(PathBuf::new(), user_dir);
 
         let theme = loader.load("test").unwrap();
         assert_eq!(theme.name(), "test");
@@ -163,15 +147,15 @@ show_game_status = true\n\
     #[test]
     fn test_list_themes() {
         let temp_dir = TempDir::new().unwrap();
-        let assets_dir = temp_dir.path().join("themes");
-        fs::create_dir_all(&assets_dir).unwrap();
+        let user_dir = temp_dir.path().to_path_buf();
 
-        fs::File::create(assets_dir.join("theme1.toml")).unwrap();
-        fs::File::create(assets_dir.join("theme2.toml")).unwrap();
+        fs::File::create(user_dir.join("theme1.toml")).unwrap();
+        fs::File::create(user_dir.join("theme2.toml")).unwrap();
 
-        let loader = ThemeLoader::with_dirs(assets_dir, PathBuf::from("/nonexistent"));
+        let loader = ThemeLoader::with_dirs(PathBuf::new(), user_dir);
 
         let themes = loader.list_themes().unwrap();
+        assert!(themes.contains(&"lichess".to_string()));
         assert!(themes.contains(&"theme1".to_string()));
         assert!(themes.contains(&"theme2".to_string()));
     }

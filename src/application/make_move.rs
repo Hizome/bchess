@@ -4,12 +4,12 @@ use crate::domain::r#move::Move;
 use crate::application::repository::GameRepository;
 use crate::application::new_game::MockRepo;
 
-pub struct MakeMoveService<R: GameRepository> {
-    repo: R,
+pub struct MakeMoveService<'a, R: GameRepository> {
+    repo: &'a mut R,
 }
 
-impl<R: GameRepository> MakeMoveService<R> {
-    pub fn new(repo: R) -> Self {
+impl<'a, R: GameRepository> MakeMoveService<'a, R> {
+    pub fn new(repo: &'a mut R) -> Self {
         Self { repo }
     }
 
@@ -30,28 +30,28 @@ mod tests {
 
     #[test]
     fn test_make_valid_move() {
-        let repo = MockRepo::new();
+        let mut repo = MockRepo::new();
         let game = Game::new(GameMode::Pvp, Color::White);
         let game_id = game.id().clone();
 
         // Save the game first using MockRepo directly
         repo.save(&game).unwrap();
 
-        let mut service = MakeMoveService::new(repo);
+        let mut service = MakeMoveService::new(&mut repo);
         let result = service.execute(game_id, "e4");
         assert!(result.is_ok());
     }
 
     #[test]
     fn test_make_invalid_move() {
-        let repo = MockRepo::new();
+        let mut repo = MockRepo::new();
         let game = Game::new(GameMode::Pvp, Color::White);
         let game_id = game.id().clone();
 
         // Save the game first using MockRepo directly
         repo.save(&game).unwrap();
 
-        let mut service = MakeMoveService::new(repo);
+        let mut service = MakeMoveService::new(&mut repo);
         // White can't play e5 first - this is an invalid move sequence
         let result = service.execute(game_id, "e5");
         assert!(result.is_err());

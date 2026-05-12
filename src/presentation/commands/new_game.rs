@@ -1,14 +1,20 @@
-use inquire::Select;
+use inquire::{Select, Text, CustomType};
 use crate::application::new_game::NewGameService;
 use crate::application::repository::GameRepository;
 use crate::domain::game::{Game, GameMode};
 use crate::domain::piece::Color;
 use crate::presentation::cli::NewCmd;
+use crate::infrastructure::config::Config;
 
 /// Execute the new game command
-pub fn execute_new_game<R: GameRepository>(matches: &NewCmd, repo: R) -> anyhow::Result<Game> {
+pub fn execute_new_game<R: GameRepository>(
+    mode_arg: &NewCmd,
+    color_arg: &Option<String>,
+    repo: R,
+    config: &mut Config,
+) -> anyhow::Result<Game> {
     // Determine game mode from CLI argument or prompt interactively
-    let mode = match matches {
+    let mode = match mode_arg {
         Some(m) => parse_game_mode(m)?,
         None => {
             let mode_options = vec!["pvp", "pve", "eve"];
@@ -17,14 +23,53 @@ pub fn execute_new_game<R: GameRepository>(matches: &NewCmd, repo: R) -> anyhow:
         }
     };
 
-    // Prompt for player color
-    let color_options = vec!["White", "Black"];
-    let color_selection = Select::new("Choose your color:", color_options.clone()).prompt()?;
-    let player_color = match color_selection {
-        "White" => Color::White,
-        "Black" => Color::Black,
-        _ => Color::White,
+    // Determine player color from CLI argument or prompt interactively
+    let player_color = match color_arg.as_deref() {
+        Some("white" | "White") => Color::White,
+        Some("black" | "Black") => Color::Black,
+        Some("random" | "Random") => {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos();
+            if now % 2 == 0 { Color::White } else { Color::Black }
+        }
+        _ => {
+            let color_options = vec!["White", "Black", "Random"];
+            let color_selection = Select::new("Choose your color:", color_options.clone()).prompt()?;
+            match color_selection {
+                "White" => Color::White,
+                "Black" => Color::Black,
+                "Random" => {
+                    let now = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_nanos();
+                    if now % 2 == 0 { Color::White } else { Color::Black }
+                }
+                _ => Color::White,
+            }
+        }
     };
+
+    // For PVE or EVE, prompt for engine settings
+    if mode == GameMode::Pve || mode == GameMode::Eve {
+        let engine_default = config.default_engine.clone()
+            .unwrap_or_else(|| "/usr/local/bin/stockfish".to_string());
+        let engine_path = Text::new("Engine path:")
+            .with_default(&engine_default)
+            .prompt()?;
+        if std::path::Path::new(&engine_path).exists() {
+            config.default_engine = Some(engine_path);
+        } else {
+            println!("Warning: Engine not found at {}", engine_path);
+        }
+
+        let depth: u8 = CustomType::new("Engine thinking depth:")
+            .with_default(config.default_depth)
+            .prompt()?;
+        config.default_depth = depth;
+    }
 
     // Create the game using the application service
     let mut service = NewGameService::new(repo);

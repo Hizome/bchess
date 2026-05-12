@@ -70,6 +70,7 @@ pub trait Theme: Send + Sync {
     fn highlight_colors(&self) -> HighlightColors;
     fn piece_images(&self) -> &PieceImages;
     fn annotation_options(&self) -> AnnotationOptions;
+    fn info_bar(&self) -> InfoBarConfig;
 }
 
 /// Default theme implementation
@@ -120,6 +121,10 @@ impl Theme for DefaultTheme {
 
     fn annotation_options(&self) -> AnnotationOptions {
         self.annotation_options.clone()
+    }
+
+    fn info_bar(&self) -> InfoBarConfig {
+        self.info_bar.clone()
     }
 }
 
