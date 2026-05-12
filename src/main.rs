@@ -6,9 +6,12 @@ mod presentation;
 use std::path::PathBuf;
 use clap::Parser;
 use presentation::cli::Cli;
-use presentation::commands::{execute_new_game, execute_move, execute_show, execute_list};
+use presentation::commands::{execute_new_game, execute_move, execute_show, execute_list, execute_analyze, execute_resume, execute_set_engine, execute_set_board, execute_set_piece};
 use infrastructure::storage::SqliteRepository;
-use infrastructure::renderer::{TextRenderer, ThemeLoader, BoardRenderer};
+use infrastructure::renderer::{ImageRenderer, ThemeLoader, BoardRenderer};
+use infrastructure::config::{Config, ConfigManager};
+use infrastructure::engine::uci::UciEngineImpl;
+use infrastructure::engine::UciEngine;
 use application::repository::GameRepository;
 
 /// Get the database path, creating directories if needed
@@ -17,7 +20,6 @@ fn get_db_path() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(".bchess"))
         .join("bchess");
 
-    // Create directory if it doesn't exist
     if !data_dir.exists() {
         let _ = std::fs::create_dir_all(&data_dir);
     }
@@ -25,50 +27,84 @@ fn get_db_path() -> PathBuf {
     data_dir.join("games.db")
 }
 
-/// Wrapper for new_game command
+/// Create a new game and save it as the current game in config
 fn new_game<R: GameRepository>(
     mode: Option<String>,
+    color: Option<String>,
     repo: R,
+    config: &mut Config,
+    config_manager: &ConfigManager,
 ) -> anyhow::Result<()> {
-    let _game = execute_new_game(&mode, repo)?;
+    let game = execute_new_game(&mode, &color, repo, config)?;
+    config.current_game_id = Some(game.id().as_str().to_string());
+    config_manager.save(config)?;
     Ok(())
 }
 
-/// Find the active (ongoing) game from the repository
-fn find_active_game<R: GameRepository>(repo: &R) -> anyhow::Result<crate::domain::game::GameId> {
+/// Find the active (ongoing) game, first checking config for current_game_id
+fn find_active_game<R: GameRepository>(
+    repo: &R,
+    config: &Config,
+) -> anyhow::Result<crate::domain::game::GameId> {
     use crate::domain::game::GameStatus;
 
+    // First, try the current_game_id from config
+    if let Some(ref game_id_str) = config.current_game_id {
+        let game_id = crate::domain::game::GameId::from_string(game_id_str.clone());
+        if let Some(game) = repo.find_by_id(&game_id)? {
+            if game.status() == GameStatus::Ongoing {
+                return Ok(game_id);
+            }
+        }
+    }
+
+    // Fall back to finding any ongoing game
     let games = repo.find_all()?;
     let active_game = games
         .into_iter()
         .find(|g| g.status() == GameStatus::Ongoing)
-        .ok_or_else(|| anyhow::anyhow!("No active game found. Use 'new' to create a game first."))?;
+        .ok_or_else(|| anyhow::anyhow!("No active game found. Use 'bchess new' to create a game first."))?;
     Ok(active_game.id().clone())
 }
 
-/// Wrapper for move_piece command
-fn move_piece<R: GameRepository>(
-    mv: Option<String>,
-    repo: R,
-    game_id: &crate::domain::game::GameId,
-) -> anyhow::Result<()> {
-    execute_move(&mv, repo, game_id)?;
-    Ok(())
+/// Find the current game from config, regardless of status (for show/analyze)
+fn find_current_game<R: GameRepository>(
+    repo: &R,
+    config: &Config,
+) -> anyhow::Result<crate::domain::game::GameId> {
+    use crate::domain::game::GameStatus;
+
+    if let Some(ref game_id_str) = config.current_game_id {
+        let game_id = crate::domain::game::GameId::from_string(game_id_str.clone());
+        if repo.find_by_id(&game_id)?.is_some() {
+            return Ok(game_id);
+        }
+    }
+
+    // Fall back to finding any game (ongoing or finished)
+    let games = repo.find_all()?;
+    let game = games
+        .into_iter()
+        .next()
+        .ok_or_else(|| anyhow::anyhow!("No game found. Use 'bchess new' to create a game first."))?;
+    Ok(game.id().clone())
 }
 
-/// Wrapper for show_board command
+
+/// Show the board
 fn show_board<R: GameRepository>(
     blind: bool,
+    flip: bool,
     repo: &R,
     game_id: &crate::domain::game::GameId,
     renderer: &dyn BoardRenderer,
     theme: Box<dyn infrastructure::renderer::Theme>,
 ) -> anyhow::Result<()> {
-    execute_show(blind, repo, game_id, renderer, theme.as_ref())?;
+    execute_show(blind, flip, repo, game_id, renderer, theme.as_ref())?;
     Ok(())
 }
 
-/// Wrapper for list_games command
+/// List games
 fn list_games<R: GameRepository>(
     status: Option<String>,
     repo: &R,
@@ -77,29 +113,60 @@ fn list_games<R: GameRepository>(
     Ok(())
 }
 
-/// Placeholder for analyze_board command
-fn analyze_board<R: GameRepository>(
-    _depth: Option<u32>,
-    _repo: &R,
-    _engine_path: Option<&str>,
-) -> anyhow::Result<()> {
-    anyhow::bail!("Analyze command not yet implemented. Please set an engine path first using 'set-engine'.")
+/// Resolve the engine path: use provided path, config path, or try to find "stockfish" in PATH
+fn resolve_engine_path(engine_path: Option<&str>, config: &Config) -> anyhow::Result<PathBuf> {
+    // 1. Explicit --engine flag takes priority
+    if let Some(path) = engine_path {
+        let p = PathBuf::from(path);
+        if p.exists() {
+            return Ok(p);
+        }
+        anyhow::bail!("Engine not found at specified path: {}", path);
+    }
+
+    // 2. Config default_engine
+    if let Some(ref path) = config.default_engine {
+        let p = PathBuf::from(path);
+        if p.exists() {
+            return Ok(p);
+        }
+    }
+
+    // 3. Search for "stockfish" in PATH
+    let path_var = std::env::var("PATH").unwrap_or_default();
+    let separator = if cfg!(windows) { ';' } else { ':' };
+    for dir in path_var.split(separator) {
+        let candidate = PathBuf::from(dir).join("stockfish");
+        if candidate.exists() {
+            return Ok(candidate);
+        }
+    }
+
+    anyhow::bail!(
+        "Could not find 'stockfish' in PATH. Install stockfish or specify engine path with --engine <path> or 'bchess set-engine <path>'"
+    )
 }
 
-/// Placeholder for resume_game command
+/// Resume a game
 fn resume_game<R: GameRepository>(
-    _id: Option<String>,
-    _repo: &R,
+    id: Option<String>,
+    repo: &R,
+    config: &mut Config,
+    config_manager: &ConfigManager,
 ) -> anyhow::Result<()> {
-    anyhow::bail!("Resume command not yet implemented.")
+    execute_resume(&id, repo, config)?;
+    config_manager.save(config)?;
+    Ok(())
 }
 
-/// Placeholder for set_engine command
-fn set_engine<R: GameRepository>(
-    _path: Option<String>,
-    _repo: &R,
+/// Set the engine path
+fn set_engine(
+    path: Option<String>,
+    config: &mut Config,
+    config_manager: &ConfigManager,
 ) -> anyhow::Result<()> {
-    anyhow::bail!("Set engine command not yet implemented.")
+    execute_set_engine(&path, config, config_manager)?;
+    Ok(())
 }
 
 #[tokio::main]
@@ -107,24 +174,51 @@ async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt::init();
 
     let cli = Cli::parse();
-    let repo = SqliteRepository::new(get_db_path())?;
+    let mut repo = SqliteRepository::new(get_db_path())?;
     let theme_loader = ThemeLoader::new();
-    let renderer = TextRenderer::new();
+    use crate::domain::game::{GameMode, GameStatus};
+    let config_manager = ConfigManager::new();
+    let mut config = config_manager.load()?;
 
     match cli {
-        Cli::New { mode } => new_game(mode, repo)?,
+        Cli::New { mode, color } => new_game(mode, color, repo, &mut config, &config_manager)?,
         Cli::Move { mv } => {
-            let game_id = find_active_game(&repo)?;
-            move_piece(mv, repo, &game_id)?
+            let game_id = find_active_game(&repo, &config)?;
+            let mut game = execute_move(&mv, &mut repo, &game_id)?;
+
+            // PVE: engine responds automatically after player's move
+            if game.mode() == GameMode::Pve && game.status() == GameStatus::Ongoing {
+                let engine_path = resolve_engine_path(None, &config)?;
+                let engine_impl = UciEngineImpl::new(&engine_path).await?;
+                let fen = game.board().to_fen();
+                let engine_move = engine_impl.calculate_best_move(&fen, config.default_depth).await?;
+                let san = engine_move.to_san(game.board());
+                game.make_move(engine_move)?;
+                repo.save(&game)?;
+                println!("Engine played: {}", san);
+                println!("Turn: {:?}", game.board().side_to_move());
+            }
+
+            config.current_game_id = Some(game_id.as_str().to_string());
+            config_manager.save(&config)?;
         }
-        Cli::Show { blind } => {
-            let game_id = find_active_game(&repo)?;
-            show_board(blind, &repo, &game_id, &renderer, theme_loader.load("lichess")?)?
+        Cli::Show { blind, flip } => {
+            let game_id = find_current_game(&repo, &config)?;
+            show_board(blind, flip, &repo, &game_id, &ImageRenderer::new(), theme_loader.load(&config.board_theme)?)?
         }
         Cli::List { status } => list_games(status, &repo)?,
-        Cli::Analyze { depth } => analyze_board(depth, &repo, None)?,
-        Cli::Resume { id } => resume_game(id, &repo)?,
-        Cli::SetEngine { path } => set_engine(path, &repo)?,
+        Cli::Analyze { depth, lines, engine } => {
+            let depth = depth.unwrap_or(20);
+            let lines = lines.unwrap_or(1);
+            let game_id = find_current_game(&repo, &config)?;
+            let engine_path = resolve_engine_path(engine.as_deref(), &config)?;
+            let engine_impl = UciEngineImpl::new(&engine_path).await?;
+            execute_analyze(depth, lines, &repo, &game_id, &engine_impl).await?;
+        }
+        Cli::Resume { id } => resume_game(id, &repo, &mut config, &config_manager)?,
+        Cli::SetEngine { path } => set_engine(path, &mut config, &config_manager)?,
+        Cli::SetBoard => execute_set_board(&config_manager, &mut config)?,
+        Cli::SetPiece => execute_set_piece(&config_manager, &mut config)?,
     }
 
     Ok(())
