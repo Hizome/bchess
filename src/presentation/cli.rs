@@ -58,19 +58,9 @@ pub enum Cli {
         #[arg(short, long)]
         engine: Option<String>,
     },
-    /// Set the chess engine to use
-    #[command(visible_alias = "se")]
-    SetEngine {
-        /// Path to engine executable
-        #[arg(short, long)]
-        path: Option<String>,
-    },
-    /// Set board theme
-    #[command(visible_alias = "sb")]
-    SetBoard,
-    /// Set piece style
-    #[command(visible_alias = "sp")]
-    SetPiece,
+    /// Open settings menu
+    #[command(visible_alias = "st")]
+    Settings,
 }
 
 impl Cli {
@@ -115,13 +105,6 @@ impl Cli {
             _ => None,
         }
     }
-
-    pub fn set_engine_cmd(&self) -> Option<&SetEngineCmd> {
-        match self {
-            Cli::SetEngine { path } => Some(path),
-            _ => None,
-        }
-    }
 }
 
 pub type NewCmd = Option<String>;
@@ -130,4 +113,3 @@ pub type ShowCmd = bool;
 pub type ListCmd = Option<String>;
 pub type ResumeCmd = Option<String>;
 pub type AnalyzeCmd = Option<u32>;
-pub type SetEngineCmd = Option<String>;

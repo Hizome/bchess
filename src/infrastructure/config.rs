@@ -8,6 +8,8 @@ pub struct Config {
     pub current_game_id: Option<String>,
     pub board_theme: String,
     pub piece_style: String,
+    #[serde(default)]
+    pub show_coordinates: bool,
 }
 
 impl Default for Config {
@@ -18,6 +20,7 @@ impl Default for Config {
             current_game_id: None,
             board_theme: "brown".to_string(),
             piece_style: "merida".to_string(),
+            show_coordinates: false,
         }
     }
 }

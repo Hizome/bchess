@@ -6,7 +6,7 @@ mod presentation;
 use std::path::PathBuf;
 use clap::Parser;
 use presentation::cli::Cli;
-use presentation::commands::{execute_new_game, execute_move, execute_show, execute_list, execute_analyze, execute_resume, execute_set_engine, execute_set_board, execute_set_piece};
+use presentation::commands::{execute_new_game, execute_move, execute_show, execute_list, execute_analyze, execute_resume, execute_settings};
 use infrastructure::storage::SqliteRepository;
 use infrastructure::renderer::{ImageRenderer, ThemeLoader, BoardRenderer};
 use infrastructure::config::{Config, ConfigManager};
@@ -95,13 +95,14 @@ fn find_current_game<R: GameRepository>(
 fn show_board<R: GameRepository>(
     blind: bool,
     flip: bool,
+    show_coordinates: bool,
     repo: &R,
     game_id: &crate::domain::game::GameId,
     renderer: &dyn BoardRenderer,
     theme: Box<dyn infrastructure::renderer::Theme>,
     board_theme: Option<String>,
 ) -> anyhow::Result<()> {
-    execute_show(blind, flip, repo, game_id, renderer, theme.as_ref(), board_theme)?;
+    execute_show(blind, flip, show_coordinates, repo, game_id, renderer, theme.as_ref(), board_theme)?;
     Ok(())
 }
 
@@ -144,7 +145,7 @@ fn resolve_engine_path(engine_path: Option<&str>, config: &Config) -> anyhow::Re
     }
 
     anyhow::bail!(
-        "Could not find 'stockfish' in PATH. Install stockfish or specify engine path with --engine <path> or 'bchess set-engine <path>'"
+        "Could not find 'stockfish' in PATH. Install stockfish or specify engine path with --engine <path> or 'bchess settings'"
     )
 }
 
@@ -157,16 +158,6 @@ fn resume_game<R: GameRepository>(
 ) -> anyhow::Result<()> {
     execute_resume(&id, repo, config)?;
     config_manager.save(config)?;
-    Ok(())
-}
-
-/// Set the engine path
-fn set_engine(
-    path: Option<String>,
-    config: &mut Config,
-    config_manager: &ConfigManager,
-) -> anyhow::Result<()> {
-    execute_set_engine(&path, config, config_manager)?;
     Ok(())
 }
 
@@ -206,7 +197,7 @@ async fn main() -> anyhow::Result<()> {
         Cli::Show { blind, flip } => {
             let game_id = find_current_game(&repo, &config)?;
             let board_theme = if config.board_theme == "lichess" { None } else { Some(config.board_theme.clone()) };
-            show_board(blind, flip, &repo, &game_id, &ImageRenderer::new(), theme_loader.load("lichess")?, board_theme)?
+            show_board(blind, flip, config.show_coordinates, &repo, &game_id, &ImageRenderer::new(), theme_loader.load("lichess")?, board_theme)?
         }
         Cli::List { status } => list_games(status, &repo)?,
         Cli::Analyze { depth, lines, engine } => {
@@ -218,9 +209,7 @@ async fn main() -> anyhow::Result<()> {
             execute_analyze(depth, lines, &repo, &game_id, &engine_impl).await?;
         }
         Cli::Resume { id } => resume_game(id, &repo, &mut config, &config_manager)?,
-        Cli::SetEngine { path } => set_engine(path, &mut config, &config_manager)?,
-        Cli::SetBoard => execute_set_board(&config_manager, &mut config)?,
-        Cli::SetPiece => execute_set_piece(&config_manager, &mut config)?,
+        Cli::Settings => execute_settings(&config_manager, &mut config)?,
     }
 
     Ok(())

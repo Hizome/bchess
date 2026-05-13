@@ -8,6 +8,7 @@ use crate::infrastructure::renderer::theme::Theme;
 pub fn execute_show<R: GameRepository>(
     blind: bool,
     flip: bool,
+    show_coordinates: bool,
     repo: &R,
     game_id: &GameId,
     renderer: &dyn BoardRenderer,
@@ -23,23 +24,15 @@ pub fn execute_show<R: GameRepository>(
     // Compute check square
     let check_square = detect_check_square(game.board());
 
-    // Build info text
-    let side = game.board().side_to_move();
-    let fullmove = game.board().fullmove_number();
-    let color_str = match side {
-        Color::White => "白方",
-        Color::Black => "黑方",
-    };
-    let last_move_str = game.history().last()
-        .map(|m| m.to_san(game.board()))
-        .unwrap_or_else(|| "无".to_string());
-    let info_text = format!("{}第{}回合  最后一步: {}", color_str, fullmove, last_move_str);
-
+    // Base perspective: white player sees white's side, black player sees black's side.
+    // --flip toggles the perspective (XOR).
+    let base_flip = game.player_color() == Color::Black;
     let options = RenderOptions {
-        flip_board: flip || blind || game.player_color() == Color::Black,
+        flip_board: (flip ^ base_flip) || blind,
         last_move,
         check_square,
-        info_text: Some(info_text),
+        info_text: None,
+        show_coordinates,
         board_theme,
         ..Default::default()
     };
@@ -47,28 +40,49 @@ pub fn execute_show<R: GameRepository>(
     let output = renderer.render(game.board(), theme, &options)?;
 
     match output {
-        RenderOutput::Image(bytes) => {
-            let dynamic_img = image::DynamicImage::ImageRgb8(bytes);
-            match viuer::print(&dynamic_img, &Default::default()) {
-                Ok(_) => {}
-                Err(_) => {
-                    // Terminal doesn't support images, fall back to text
-                    let text_renderer = crate::infrastructure::renderer::text::TextRenderer::new();
-                    let text_output = text_renderer.render(game.board(), theme, &RenderOptions {
-                        info_text: None,
-                        ..options
-                    })?;
-                    if let RenderOutput::Text(text) = text_output {
-                        println!("{}", text);
-                    }
-                }
-            }
+        RenderOutput::Image(img) => {
+            print_kitty(&img)?;
         }
         RenderOutput::Text(text) => {
             println!("{}", text);
         }
     }
 
+    Ok(())
+}
+
+/// Print image using the Kitty graphics protocol.
+/// https://sw.kovidgoyal.net/kitty/graphics-protocol.html
+fn print_kitty(img: &image::RgbImage) -> anyhow::Result<()> {
+    use std::io::Write;
+
+    // Resize to a reasonable size for terminal display.
+    // 400px is a good balance between clarity and data size.
+    let dynamic = image::DynamicImage::ImageRgb8(img.clone());
+    let resized = dynamic.resize(400, 400, image::imageops::FilterType::Lanczos3);
+    let rgba = resized.to_rgba8();
+    let raw = rgba.as_raw();
+
+    use base64::Engine;
+    let encoded = base64::engine::general_purpose::STANDARD.encode(raw);
+    let mut chunks = encoded.chars().peekable();
+
+    let w = resized.width();
+    let h = resized.height();
+
+    // First chunk: describe the image
+    let first: String = chunks.by_ref().take(4096).collect();
+    print!("\x1b_Gf=32,a=T,t=d,s={},v={},m=1;{}\x1b\\", w, h, first);
+
+    // Middle chunks: more data
+    while chunks.peek().is_some() {
+        let chunk: String = chunks.by_ref().take(4096).collect();
+        let m = if chunks.peek().is_some() { 1 } else { 0 };
+        print!("\x1b_Gm={};{}\x1b\\", m, chunk);
+    }
+
+    println!();
+    std::io::stdout().flush()?;
     Ok(())
 }
 

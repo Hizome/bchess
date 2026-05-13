@@ -96,11 +96,11 @@ impl ImageRenderer {
                 };
                 // Resize to fit board area
                 let resized = board_img.resize_exact(self.size, self.size, image::imageops::FilterType::Lanczos3).to_rgb8();
-                // Draw board image with coordinate offset
+                // Draw board image with coordinate offset (left margin only)
                 for y in 0..self.size {
                     for x in 0..self.size {
                         let px = coord_space + x;
-                        let py = coord_space + y;
+                        let py = y;
                         if px < img.width() && py < img.height() {
                             img.put_pixel(px, py, *resized.get_pixel(x, y));
                         }
@@ -124,7 +124,7 @@ impl ImageRenderer {
                     };
 
                     let x = coord_space + file * square_size;
-                    let y = coord_space + (7 - rank) * square_size;
+                    let y = (7 - rank) * square_size;
 
                     draw_square(&mut img, x, y, square_size, square_size, color);
                 }
@@ -159,7 +159,7 @@ impl ImageRenderer {
                 );
                 if let Some(piece) = board.piece_at(sq) {
                     let x = coord_space + file * square_size;
-                    let y = coord_space + (7 - rank) * square_size;
+                    let y = (7 - rank) * square_size;
                     draw_piece(&mut img, x, y, square_size, piece, theme)?;
                 }
             }
@@ -178,7 +178,7 @@ impl ImageRenderer {
 
         // Draw info bar
         if let Some(ref text) = options.info_text {
-            let bar_y = coord_space + self.size;
+            let bar_y = self.size;
             let bg_color = parse_hex_color(&board_colors.dark_square)?;
             draw_square(&mut img, 0, bar_y, img_width, info_bar_height, bg_color);
             draw_text_bitmap(&mut img, text, 8, bar_y + 16, Rgb([240, 217, 181]));
@@ -209,7 +209,7 @@ fn square_to_pixel(
         (file_idx, rank_idx)
     };
     let x = coord_space + draw_file * square_size;
-    let y = coord_space + (7 - draw_rank) * square_size;
+    let y = (7 - draw_rank) * square_size;
     (x, y)
 }
 
@@ -335,19 +335,19 @@ fn draw_piece(
     Ok(())
 }
 
-/// Convert piece to filename (e.g., WhiteKing -> wk)
+/// Convert piece to filename (e.g., WhiteKing -> wK)
 fn piece_to_filename(piece: &Piece) -> String {
     let color_char = match piece.who() {
         Color::White => "w",
         Color::Black => "b",
     };
     let piece_char = match piece.piece_type() {
-        PieceType::King => "k",
-        PieceType::Queen => "q",
-        PieceType::Rook => "r",
-        PieceType::Bishop => "b",
-        PieceType::Knight => "n",
-        PieceType::Pawn => "p",
+        PieceType::King => "K",
+        PieceType::Queen => "Q",
+        PieceType::Rook => "R",
+        PieceType::Bishop => "B",
+        PieceType::Knight => "N",
+        PieceType::Pawn => "P",
     };
     format!("{}{}", color_char, piece_char)
 }
@@ -555,14 +555,23 @@ fn get_char_bitmap(c: char) -> Option<&'static [[bool; 5]; 7]> {
 
 /// Draw a single character using bitmap font
 fn draw_char(img: &mut RgbImage, c: char, x: u32, y: u32, color: Rgb<u8>) {
+    draw_char_scaled(img, c, x, y, color, 1);
+}
+
+/// Draw a single character with scale factor (each pixel becomes scale x scale block)
+fn draw_char_scaled(img: &mut RgbImage, c: char, x: u32, y: u32, color: Rgb<u8>, scale: u32) {
     if let Some(bitmap) = get_char_bitmap(c) {
         for (dy, row) in bitmap.iter().enumerate() {
             for (dx, &on) in row.iter().enumerate() {
                 if on {
-                    let px = x + dx as u32;
-                    let py = y + dy as u32;
-                    if px < img.width() && py < img.height() {
-                        img.put_pixel(px, py, color);
+                    for sy in 0..scale {
+                        for sx in 0..scale {
+                            let px = x + dx as u32 * scale + sx;
+                            let py = y + dy as u32 * scale + sy;
+                            if px < img.width() && py < img.height() {
+                                img.put_pixel(px, py, color);
+                            }
+                        }
                     }
                 }
             }
@@ -586,7 +595,7 @@ fn draw_text_bitmap(img: &mut RgbImage, text: &str, x: u32, y: u32, color: Rgb<u
     }
 }
 
-/// Draw board coordinates (a-h, 1-8) using bitmap font
+/// Draw board coordinates (a-h, 1-8) using bitmap font, scaled 2x for readability
 fn draw_coordinates(
     img: &mut RgbImage,
     color: &str,
@@ -595,6 +604,11 @@ fn draw_coordinates(
     flip: bool,
 ) {
     let rgb = parse_hex_color(color).unwrap_or(Rgb([80, 80, 80]));
+    let scale = 2;
+    let font_w = 5 * scale; // bitmap is 5px wide
+    let font_h = 7 * scale; // bitmap is 7px tall
+
+    let board_height = 8 * square_size;
 
     for i in 0..8u32 {
         // File letters (a-h) at the bottom of each column
@@ -603,9 +617,9 @@ fn draw_coordinates(
         } else {
             (b'a' + i as u8) as char
         };
-        let fx = coord_space + i * square_size + square_size / 2 - 2;
-        let fy = coord_space + 8 * square_size + 4;
-        draw_char(img, file_char, fx, fy, rgb);
+        let fx = coord_space + i * square_size + square_size / 2 - font_w / 2;
+        let fy = board_height + 4;
+        draw_char_scaled(img, file_char, fx, fy, rgb, scale);
 
         // Rank numbers (1-8) on the left side of each row
         let rank_char = if flip {
@@ -613,9 +627,9 @@ fn draw_coordinates(
         } else {
             (b'8' - i as u8) as char
         };
-        let rx = 4;
-        let ry = coord_space + i * square_size + square_size / 2 - 3;
-        draw_char(img, rank_char, rx, ry, rgb);
+        let rx = coord_space / 2 - font_w / 2;
+        let ry = i * square_size + square_size / 2 - font_h / 2;
+        draw_char_scaled(img, rank_char, rx, ry, rgb, scale);
     }
 }
 
@@ -692,9 +706,17 @@ mod tests {
 
     #[test]
     fn test_piece_to_filename() {
-        assert_eq!(piece_to_filename(&Piece::WhiteKing), "wk");
-        assert_eq!(piece_to_filename(&Piece::BlackQueen), "bq");
-        assert_eq!(piece_to_filename(&Piece::WhitePawn), "wp");
-        assert_eq!(piece_to_filename(&Piece::BlackRook), "br");
+        assert_eq!(piece_to_filename(&Piece::WhiteKing), "wK");
+        assert_eq!(piece_to_filename(&Piece::BlackQueen), "bQ");
+        assert_eq!(piece_to_filename(&Piece::WhitePawn), "wP");
+        assert_eq!(piece_to_filename(&Piece::BlackRook), "bR");
     }
 }
+
+
+
+
+
+
+
+
