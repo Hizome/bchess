@@ -18,8 +18,7 @@ pub enum Cli {
     #[command(visible_alias = "m")]
     Move {
         /// The move to make (e.g., e4)
-        #[arg(short, long)]
-        mv: Option<String>,
+        mv: String,
     },
     /// Show the current board
     #[command(visible_alias = "s")]
@@ -27,9 +26,12 @@ pub enum Cli {
         /// Show board in blind mode
         #[arg(short, long)]
         blind: bool,
-        /// Flip the board (show from black's perspective)
+        /// Flip the board temporarily (this turn only)
         #[arg(short, long)]
         flip: bool,
+        /// Toggle default perspective permanently
+        #[arg(short, long)]
+        turn: bool,
     },
     /// List saved games
     #[command(visible_alias = "l")]
@@ -108,7 +110,7 @@ impl Cli {
 }
 
 pub type NewCmd = Option<String>;
-pub type MoveCmd = Option<String>;
+pub type MoveCmd = String;
 pub type ShowCmd = bool;
 pub type ListCmd = Option<String>;
 pub type ResumeCmd = Option<String>;

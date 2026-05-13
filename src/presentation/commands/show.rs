@@ -8,6 +8,7 @@ use crate::infrastructure::renderer::theme::Theme;
 pub fn execute_show<R: GameRepository>(
     blind: bool,
     flip: bool,
+    flip_perspective: bool,
     show_coordinates: bool,
     repo: &R,
     game_id: &GameId,
@@ -25,10 +26,11 @@ pub fn execute_show<R: GameRepository>(
     let check_square = detect_check_square(game.board());
 
     // Base perspective: white player sees white's side, black player sees black's side.
-    // --flip toggles the perspective (XOR).
+    // flip_perspective inverts the default base perspective.
+    // --flip toggles the perspective one more time (XOR).
     let base_flip = game.player_color() == Color::Black;
     let options = RenderOptions {
-        flip_board: (flip ^ base_flip) || blind,
+        flip_board: (flip ^ flip_perspective ^ base_flip) || blind,
         last_move,
         check_square,
         info_text: None,

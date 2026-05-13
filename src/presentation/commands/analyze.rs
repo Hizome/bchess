@@ -18,7 +18,7 @@ pub async fn execute_analyze<E: UciEngine, R: GameRepository>(
     let fen = game.board().to_fen();
     let side = game.board().side_to_move();
 
-    println!("分析棋局中(深度: {})...", depth);
+    println!("Analyzing position (depth: {})...", depth);
 
     let result = engine
         .analyze(&fen, depth as u8, lines as u8)
@@ -27,7 +27,7 @@ pub async fn execute_analyze<E: UciEngine, R: GameRepository>(
     // Display multi-line results if more than one line was requested
     if lines > 1 && !result.multi_lines.is_empty() {
         println!();
-        println!("引擎推荐走法:");
+        println!("Engine recommended moves:");
         for (i, line) in result.multi_lines.iter().enumerate() {
             let san = line.mv.to_san(game.board());
             let score_str = format_score(line.score);
@@ -38,14 +38,14 @@ pub async fn execute_analyze<E: UciEngine, R: GameRepository>(
         let san = result.best_move.to_san(game.board());
         let score_str = format_score(result.score);
         println!();
-        println!("引擎推荐走法:");
+        println!("Engine recommended move:");
         println!("  {} ({})", san, score_str);
     }
 
     // Show evaluation summary
     println!();
     let eval_str = format_eval(result.score, side);
-    println!("当前评估: {}", eval_str);
+    println!("Evaluation: {}", eval_str);
 
     Ok(())
 }
@@ -78,15 +78,15 @@ fn format_eval(score: f64, side: Color) -> String {
     if absolute.abs() > 9000.0 {
         let mate_in = (10000.0 - absolute.abs()) as i32;
         if absolute > 0.0 {
-            format!("白方 将杀 M{}", mate_in)
+            format!("White mates in M{}", mate_in)
         } else {
-            format!("黑方 将杀 M{}", mate_in)
+            format!("Black mates in M{}", mate_in)
         }
     } else if absolute > 0.01 {
-        format!("白方 +{:.2}", absolute)
+        format!("White +{:.2}", absolute)
     } else if absolute < -0.01 {
-        format!("黑方 +{:.2}", -absolute)
+        format!("Black +{:.2}", -absolute)
     } else {
-        "均势 0.00".to_string()
+        "Equal 0.00".to_string()
     }
 }

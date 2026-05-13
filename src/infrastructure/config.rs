@@ -10,6 +10,10 @@ pub struct Config {
     pub piece_style: String,
     #[serde(default)]
     pub show_coordinates: bool,
+    #[serde(default)]
+    pub flip_perspective: bool,
+    #[serde(default)]
+    pub auto_show: bool,
 }
 
 impl Default for Config {
@@ -21,6 +25,8 @@ impl Default for Config {
             board_theme: "brown".to_string(),
             piece_style: "merida".to_string(),
             show_coordinates: false,
+            flip_perspective: false,
+            auto_show: false,
         }
     }
 }

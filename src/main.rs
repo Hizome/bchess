@@ -95,6 +95,7 @@ fn find_current_game<R: GameRepository>(
 fn show_board<R: GameRepository>(
     blind: bool,
     flip: bool,
+    flip_perspective: bool,
     show_coordinates: bool,
     repo: &R,
     game_id: &crate::domain::game::GameId,
@@ -102,7 +103,7 @@ fn show_board<R: GameRepository>(
     theme: Box<dyn infrastructure::renderer::Theme>,
     board_theme: Option<String>,
 ) -> anyhow::Result<()> {
-    execute_show(blind, flip, show_coordinates, repo, game_id, renderer, theme.as_ref(), board_theme)?;
+    execute_show(blind, flip, flip_perspective, show_coordinates, repo, game_id, renderer, theme.as_ref(), board_theme)?;
     Ok(())
 }
 
@@ -176,7 +177,13 @@ async fn main() -> anyhow::Result<()> {
         Cli::New { mode, color } => new_game(mode, color, repo, &mut config, &config_manager)?,
         Cli::Move { mv } => {
             let game_id = find_active_game(&repo, &config)?;
-            let mut game = execute_move(&mv, &mut repo, &game_id)?;
+            let mut game = execute_move(mv.as_str(), &mut repo, &game_id)?;
+
+            // Auto-show board after player's move
+            if config.auto_show && game.status() != GameStatus::Ongoing {
+                let board_theme = if config.board_theme == "lichess" { None } else { Some(config.board_theme.clone()) };
+                let _ = show_board(false, false, config.flip_perspective, config.show_coordinates, &repo, &game_id, &ImageRenderer::new(), theme_loader.load("lichess")?, board_theme);
+            }
 
             // PVE: engine responds automatically after player's move
             if game.mode() == GameMode::Pve && game.status() == GameStatus::Ongoing {
@@ -189,15 +196,26 @@ async fn main() -> anyhow::Result<()> {
                 repo.save(&game)?;
                 println!("Engine played: {}", san);
                 println!("Turn: {:?}", game.board().side_to_move());
+
+                // Auto-show board after engine's move
+                if config.auto_show {
+                    let board_theme = if config.board_theme == "lichess" { None } else { Some(config.board_theme.clone()) };
+                    let _ = show_board(false, false, config.flip_perspective, config.show_coordinates, &repo, &game_id, &ImageRenderer::new(), theme_loader.load("lichess")?, board_theme);
+                }
             }
 
             config.current_game_id = Some(game_id.as_str().to_string());
             config_manager.save(&config)?;
         }
-        Cli::Show { blind, flip } => {
+        Cli::Show { blind, flip, turn } => {
+            if turn {
+                config.flip_perspective = !config.flip_perspective;
+                config_manager.save(&config)?;
+                println!("Default perspective flip {}", if config.flip_perspective { "enabled" } else { "disabled" });
+            }
             let game_id = find_current_game(&repo, &config)?;
             let board_theme = if config.board_theme == "lichess" { None } else { Some(config.board_theme.clone()) };
-            show_board(blind, flip, config.show_coordinates, &repo, &game_id, &ImageRenderer::new(), theme_loader.load("lichess")?, board_theme)?
+            show_board(blind, flip, config.flip_perspective, config.show_coordinates, &repo, &game_id, &ImageRenderer::new(), theme_loader.load("lichess")?, board_theme)?
         }
         Cli::List { status } => list_games(status, &repo)?,
         Cli::Analyze { depth, lines, engine } => {

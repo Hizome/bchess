@@ -32,15 +32,15 @@ pub fn execute_resume<R: GameRepository>(
     config.current_game_id = Some(game.id().as_str().to_string());
 
     let color_str = match game.board().side_to_move() {
-        Color::White => "白方",
-        Color::Black => "黑方",
+        Color::White => "White",
+        Color::Black => "Black",
     };
     let fullmove = game.board().fullmove_number();
 
-    println!("已恢复游戏: {}", game.id().as_str());
-    println!("当前回合: {}第{}回合", color_str, fullmove);
-    println!("使用 'bchess move <走法>' 继续游戏");
-    println!("使用 'bchess show' 查看棋盘");
+    println!("Resumed game: {}", game.id().as_str());
+    println!("Current turn: {} move {}", color_str, fullmove);
+    println!("Use 'bchess move <move>' to continue");
+    println!("Use 'bchess show' to view the board");
 
     Ok(())
 }
