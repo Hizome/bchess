@@ -4,12 +4,12 @@ use crate::application::repository::GameRepository;
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 
-pub struct NewGameService<R: GameRepository> {
-    repo: R,
+pub struct NewGameService<'a, R: GameRepository> {
+    repo: &'a mut R,
 }
 
-impl<R: GameRepository> NewGameService<R> {
-    pub fn new(repo: R) -> Self {
+impl<'a, R: GameRepository> NewGameService<'a, R> {
+    pub fn new(repo: &'a mut R) -> Self {
         Self { repo }
     }
 
@@ -77,8 +77,8 @@ mod tests {
 
     #[test]
     fn test_create_new_game() {
-        let repo = MockRepo::new();
-        let mut service = NewGameService::new(repo);
+        let mut repo = MockRepo::new();
+        let mut service = NewGameService::new(&mut repo);
         let game = service.execute(GameMode::Pvp, Color::White).unwrap();
         assert_eq!(game.mode(), GameMode::Pvp);
         assert_eq!(game.player_color(), Color::White);
@@ -86,9 +86,9 @@ mod tests {
 
     #[test]
     fn test_new_game_is_saved() {
-        let repo = MockRepo::new();
+        let mut repo = MockRepo::new();
         let repo_clone = repo.clone();
-        let mut service = NewGameService::new(repo);
+        let mut service = NewGameService::new(&mut repo);
         let game = service.execute(GameMode::Pve, Color::Black).unwrap();
 
         // Verify the game was saved using the clone

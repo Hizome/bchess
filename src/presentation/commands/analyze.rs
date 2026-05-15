@@ -1,11 +1,11 @@
 use crate::application::repository::GameRepository;
 use crate::domain::game::GameId;
-use crate::domain::Color;
-use crate::infrastructure::engine::UciEngine;
+use crate::domain::{Board, Color, Move};
+use crate::infrastructure::engine::{GoMode, UciEngine};
 
 /// Execute the analyze command to analyze the current position with a UCI engine
 pub async fn execute_analyze<E: UciEngine, R: GameRepository>(
-    depth: u32,
+    go_mode: GoMode,
     lines: u32,
     repo: &R,
     game_id: &GameId,
@@ -18,28 +18,30 @@ pub async fn execute_analyze<E: UciEngine, R: GameRepository>(
     let fen = game.board().to_fen();
     let side = game.board().side_to_move();
 
-    println!("Analyzing position (depth: {})...", depth);
+    let mode_str = match go_mode {
+        GoMode::Depth(d) => format!("depth: {}", d),
+        GoMode::Movetime(ms) => format!("time: {}ms", ms),
+        GoMode::Infinite => "infinite".to_string(),
+        GoMode::Nodes(n) => format!("nodes: {}", n),
+    };
+    println!("Analyzing position ({})...", mode_str);
 
-    let result = engine
-        .analyze(&fen, depth as u8, lines as u8)
-        .await?;
+    let result = engine.analyze(&fen, go_mode, lines as u8).await?;
+
+    println!();
 
     // Display multi-line results if more than one line was requested
     if lines > 1 && !result.multi_lines.is_empty() {
-        println!();
-        println!("Engine recommended moves:");
-        for (i, line) in result.multi_lines.iter().enumerate() {
-            let san = line.mv.to_san(game.board());
+        for line in result.multi_lines.iter() {
             let score_str = format_score(line.score);
-            println!("  {}. {} ({})", i + 1, san, score_str);
+            let pv_str = format_pv(&line.pv, game.board());
+            println!("{}  {}", score_str, pv_str);
         }
     } else {
         // Single line display
-        let san = result.best_move.to_san(game.board());
         let score_str = format_score(result.score);
-        println!();
-        println!("Engine recommended move:");
-        println!("  {} ({})", san, score_str);
+        let pv_str = format_pv(&result.pv, game.board());
+        println!("{}  {}", score_str, pv_str);
     }
 
     // Show evaluation summary
@@ -48,6 +50,48 @@ pub async fn execute_analyze<E: UciEngine, R: GameRepository>(
     println!("Evaluation: {}", eval_str);
 
     Ok(())
+}
+
+/// Format a sequence of moves into a compact PGN-style variation string.
+///
+/// Examples:
+/// - White to move: `1. e4 e5 2. Nf3 Nc6`
+/// - Black to move: `1... e5 2. Nf3 Nc6 3. Bb5 Nf6`
+fn format_pv(pv: &[Move], initial_board: &Board) -> String {
+    if pv.is_empty() {
+        return String::new();
+    }
+
+    let mut board = initial_board.clone();
+    let mut parts = Vec::new();
+    let mut move_num = 1;
+    let mut is_white = initial_board.side_to_move() == Color::White;
+    let mut needs_move_num = true;
+
+    for mv in pv.iter() {
+        let san = mv.to_san(&board);
+
+        if is_white {
+            parts.push(format!("{}. {}", move_num, san));
+            needs_move_num = false;
+        } else {
+            if needs_move_num {
+                // Black's first move in the PV
+                parts.push(format!("{}... {}", move_num, san));
+            } else {
+                parts.push(san);
+            }
+            needs_move_num = true;
+        }
+
+        board.make_move(mv.clone());
+        is_white = !is_white;
+        if needs_move_num {
+            move_num += 1;
+        }
+    }
+
+    parts.join(" ")
 }
 
 /// Format the score for display next to a move.
@@ -88,5 +132,53 @@ fn format_eval(score: f64, side: Color) -> String {
         format!("Black +{:.2}", -absolute)
     } else {
         "Equal 0.00".to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::{Board, Move, Square, File, Rank};
+
+    #[test]
+    fn test_format_pv_white_starts() {
+        let board = Board::starting();
+        let pv = vec![
+            Move::new(Square::new(File::E, Rank::Two), Square::new(File::E, Rank::Four), None),
+            Move::new(Square::new(File::E, Rank::Seven), Square::new(File::E, Rank::Five), None),
+            Move::new(Square::new(File::G, Rank::One), Square::new(File::F, Rank::Three), None),
+        ];
+        let result = format_pv(&pv, &board);
+        assert_eq!(result, "1. e4 e5 2. Nf3");
+    }
+
+    #[test]
+    fn test_format_pv_black_starts() {
+        // Set up a position where it's Black to move
+        let board = Board::from_fen("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1").unwrap();
+        let pv = vec![
+            Move::new(Square::new(File::E, Rank::Seven), Square::new(File::E, Rank::Five), None),
+            Move::new(Square::new(File::G, Rank::One), Square::new(File::F, Rank::Three), None),
+            Move::new(Square::new(File::B, Rank::Eight), Square::new(File::C, Rank::Six), None),
+        ];
+        let result = format_pv(&pv, &board);
+        assert_eq!(result, "1... e5 2. Nf3 Nc6");
+    }
+
+    #[test]
+    fn test_format_pv_empty() {
+        let board = Board::starting();
+        let result = format_pv(&[], &board);
+        assert_eq!(result, "");
+    }
+
+    #[test]
+    fn test_format_pv_single_move() {
+        let board = Board::starting();
+        let pv = vec![
+            Move::new(Square::new(File::E, Rank::Two), Square::new(File::E, Rank::Four), None),
+        ];
+        let result = format_pv(&pv, &board);
+        assert_eq!(result, "1. e4");
     }
 }

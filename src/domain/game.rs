@@ -284,6 +284,61 @@ impl Game {
             _ => ChessPiece::Queen, // Default to queen
         }
     }
+
+    /// Return a human-readable description of why the game ended, if it has ended.
+    pub fn end_reason(&self) -> Option<String> {
+        match self.status {
+            GameStatus::Ongoing => None,
+            GameStatus::WhiteWin => Some("Checkmate! White wins.".to_string()),
+            GameStatus::BlackWin => Some("Checkmate! Black wins.".to_string()),
+            GameStatus::Draw => {
+                let chess_board = ChessBoard::from_fen(self.board.to_fen()).unwrap();
+                match chess_board.status() {
+                    BoardStatus::Stalemate => Some("Stalemate! Draw.".to_string()),
+                    BoardStatus::Ongoing => {
+                        if self.board.halfmove_clock() >= 100 {
+                            Some("Draw by 50-move rule.".to_string())
+                        } else {
+                            Some("Draw by repetition.".to_string())
+                        }
+                    }
+                    _ => Some("Draw.".to_string()),
+                }
+            }
+        }
+    }
+
+    /// Undo the last `steps` moves by replaying the history from the starting position.
+    /// This resets the board, position_history and status, then replays all moves
+    /// except the last `steps`.
+    pub fn undo(&mut self, steps: usize) -> Result<(), GameError> {
+        if steps == 0 {
+            return Ok(());
+        }
+        if steps > self.history.len() {
+            return Err(GameError::InvalidMove(format!(
+                "Cannot undo {} moves, only {} have been played",
+                steps,
+                self.history.len()
+            )));
+        }
+
+        let remaining = self.history.len() - steps;
+        let moves_to_replay: Vec<Move> = self.history[..remaining].iter().cloned().collect();
+
+        // Reset to starting position
+        self.board = Board::starting();
+        self.position_history.clear();
+        self.status = GameStatus::Ongoing;
+        self.history.clear();
+
+        // Replay remaining moves
+        for m in moves_to_replay {
+            self.make_move(m)?;
+        }
+
+        Ok(())
+    }
 }
 
 #[cfg(test)]

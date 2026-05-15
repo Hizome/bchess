@@ -1,4 +1,4 @@
-use clap::{Parser, Subcommand};
+use clap::Parser;
 
 #[derive(Parser)]
 #[command(name = "bchess")]
@@ -50,15 +50,31 @@ pub enum Cli {
     /// Analyze the current position with engine
     #[command(visible_alias = "a")]
     Analyze {
-        /// Analysis depth
+        /// Analysis depth (plies)
         #[arg(short, long)]
         depth: Option<u32>,
+        /// Analysis time in milliseconds
+        #[arg(short, long)]
+        time: Option<u64>,
+        /// Search until interrupted (Ctrl+C)
+        #[arg(short, long)]
+        infinite: bool,
         /// Number of lines to analyze
         #[arg(short, long)]
         lines: Option<u32>,
         /// Path to UCI engine executable
         #[arg(short, long)]
         engine: Option<String>,
+    },
+    /// Show moves played so far (game notation)
+    #[command(visible_alias = "mv")]
+    Moves,
+    /// Undo last move(s)
+    #[command(visible_alias = "u")]
+    Undo {
+        /// Number of moves to undo (PvP only)
+        #[arg(short, long)]
+        steps: Option<usize>,
     },
     /// Open settings menu
     #[command(visible_alias = "st")]

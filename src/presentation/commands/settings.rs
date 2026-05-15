@@ -5,8 +5,10 @@ use crate::infrastructure::embedded_assets::boards;
 use crate::infrastructure::embedded_assets::pieces;
 
 pub fn execute(config_manager: &ConfigManager, config: &mut Config) -> anyhow::Result<()> {
+    let config_path = config_manager.config_dir().join("config.json");
     loop {
         println!("\nCurrent Settings:");
+        println!("  Config file: {}", config_path.display());
         println!("  1. Board theme: {}", config.board_theme);
         println!("  2. Piece style: {}", config.piece_style);
         println!("  3. Coordinates: {}", if config.show_coordinates { "on" } else { "off" });
@@ -114,7 +116,10 @@ fn set_auto_show(config: &mut Config) -> anyhow::Result<()> {
 
 fn set_engine(config: &mut Config) -> anyhow::Result<()> {
     let current = config.default_engine.clone().unwrap_or_default();
-    let input = inquire::Text::new("Engine path (leave empty to clear):").with_default(&current).prompt()?;
+    println!("Tip: You can also edit the 'default_engine' field directly in ~/.bchess/config.json");
+    let input = inquire::Text::new("Engine path (leave empty to clear):")
+        .with_default(&current)
+        .prompt()?;
 
     if input.trim().is_empty() {
         config.default_engine = None;

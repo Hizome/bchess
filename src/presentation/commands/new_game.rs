@@ -10,7 +10,7 @@ use crate::infrastructure::config::Config;
 pub fn execute_new_game<R: GameRepository>(
     mode_arg: &NewCmd,
     color_arg: &Option<String>,
-    repo: R,
+    repo: &mut R,
     config: &mut Config,
 ) -> anyhow::Result<Game> {
     // Determine game mode from CLI argument or prompt interactively
@@ -24,41 +24,49 @@ pub fn execute_new_game<R: GameRepository>(
     };
 
     // Determine player color from CLI argument or prompt interactively
-    let player_color = match color_arg.as_deref() {
-        Some("white" | "White") => Color::White,
-        Some("black" | "Black") => Color::Black,
-        Some("random" | "Random") => {
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_nanos();
-            if now % 2 == 0 { Color::White } else { Color::Black }
-        }
-        _ => {
-            let color_options = vec!["White", "Black", "Random"];
-            let color_selection = Select::new("Choose your color:", color_options.clone()).prompt()?;
-            match color_selection {
-                "White" => Color::White,
-                "Black" => Color::Black,
-                "Random" => {
-                    let now = std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .unwrap_or_default()
-                        .as_nanos();
-                    if now % 2 == 0 { Color::White } else { Color::Black }
+    // EVE mode doesn't need a player color, default to White
+    let player_color = if mode == GameMode::Eve {
+        Color::White
+    } else {
+        match color_arg.as_deref() {
+            Some("white" | "White") => Color::White,
+            Some("black" | "Black") => Color::Black,
+            Some("random" | "Random") => {
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_nanos();
+                if now % 2 == 0 { Color::White } else { Color::Black }
+            }
+            _ => {
+                let color_options = vec!["White", "Black", "Random"];
+                let color_selection = Select::new("Choose your color:", color_options.clone())
+                    .prompt()
+                    .unwrap_or("White");
+                match color_selection {
+                    "White" => Color::White,
+                    "Black" => Color::Black,
+                    "Random" => {
+                        let now = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .unwrap_or_default()
+                            .as_nanos();
+                        if now % 2 == 0 { Color::White } else { Color::Black }
+                    }
+                    _ => Color::White,
                 }
-                _ => Color::White,
             }
         }
     };
 
-    // For PVE or EVE, prompt for engine settings
+    // For PVE or EVE, prompt for engine settings (auto-fallback in non-TTY)
     if mode == GameMode::Pve || mode == GameMode::Eve {
         let engine_default = config.default_engine.clone()
             .unwrap_or_else(|| "/usr/local/bin/stockfish".to_string());
         let engine_path = Text::new("Engine path:")
             .with_default(&engine_default)
-            .prompt()?;
+            .prompt()
+            .unwrap_or_else(|_| engine_default.clone());
         if std::path::Path::new(&engine_path).exists() {
             config.default_engine = Some(engine_path);
         } else {
@@ -67,7 +75,8 @@ pub fn execute_new_game<R: GameRepository>(
 
         let depth: u8 = CustomType::new("Engine thinking depth:")
             .with_default(config.default_depth)
-            .prompt()?;
+            .prompt()
+            .unwrap_or(config.default_depth);
         config.default_depth = depth;
     }
 

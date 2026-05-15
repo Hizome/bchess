@@ -6,13 +6,14 @@ mod presentation;
 use std::path::PathBuf;
 use clap::Parser;
 use presentation::cli::Cli;
-use presentation::commands::{execute_new_game, execute_move, execute_show, execute_list, execute_analyze, execute_resume, execute_settings};
+use presentation::commands::{execute_new_game, execute_move, execute_show, execute_list, execute_analyze, execute_resume, execute_settings, execute_moves, execute_undo};
 use infrastructure::storage::SqliteRepository;
 use infrastructure::renderer::{ImageRenderer, ThemeLoader, BoardRenderer};
 use infrastructure::config::{Config, ConfigManager};
-use infrastructure::engine::uci::UciEngineImpl;
-use infrastructure::engine::UciEngine;
+use infrastructure::engine::{UciEngineImpl, UciEngine, GoMode};
 use application::repository::GameRepository;
+use crate::domain::game::Game;
+use crate::domain::piece::Color;
 
 /// Get the database path, creating directories if needed
 fn get_db_path() -> PathBuf {
@@ -31,14 +32,14 @@ fn get_db_path() -> PathBuf {
 fn new_game<R: GameRepository>(
     mode: Option<String>,
     color: Option<String>,
-    repo: R,
+    repo: &mut R,
     config: &mut Config,
     config_manager: &ConfigManager,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<Game> {
     let game = execute_new_game(&mode, &color, repo, config)?;
     config.current_game_id = Some(game.id().as_str().to_string());
     config_manager.save(config)?;
-    Ok(())
+    Ok(game)
 }
 
 /// Find the active (ongoing) game, first checking config for current_game_id
@@ -174,13 +175,73 @@ async fn main() -> anyhow::Result<()> {
     let mut config = config_manager.load()?;
 
     match cli {
-        Cli::New { mode, color } => new_game(mode, color, repo, &mut config, &config_manager)?,
+        Cli::New { mode, color } => {
+            let mut game = new_game(mode, color, &mut repo, &mut config, &config_manager)?;
+
+            // PvE + Black: engine plays the opening move
+            if game.mode() == GameMode::Pve && game.player_color() == Color::Black && game.status() == GameStatus::Ongoing {
+                let engine_path = resolve_engine_path(None, &config)?;
+                let engine_impl = UciEngineImpl::new(&engine_path).await?;
+                let fen = game.board().to_fen();
+                let engine_move = engine_impl.calculate_best_move(&fen, GoMode::Depth(config.default_depth as u16)).await?;
+                let san = engine_move.to_san(game.board());
+                game.make_move(engine_move)?;
+                repo.save(&game)?;
+                println!("Engine played: {}", san);
+                println!("Turn: {:?}", game.board().side_to_move());
+                if let Some(reason) = game.end_reason() {
+                    println!("{}", reason);
+                }
+
+                if config.auto_show {
+                    let board_theme = if config.board_theme == "lichess" { None } else { Some(config.board_theme.clone()) };
+                    let _ = show_board(false, false, config.flip_perspective, config.show_coordinates, &repo, game.id(), &ImageRenderer::new(), theme_loader.load("lichess")?, board_theme);
+                }
+            }
+
+            // EVE: engine vs engine auto-play
+            if game.mode() == GameMode::Eve && game.status() == GameStatus::Ongoing {
+                let engine_path = resolve_engine_path(None, &config)?;
+                let engine_impl = UciEngineImpl::new(&engine_path).await?;
+                println!("Engine vs Engine match started...");
+
+                while game.status() == GameStatus::Ongoing {
+                    let fen = game.board().to_fen();
+                    let engine_move = engine_impl.calculate_best_move(&fen, GoMode::Depth(config.default_depth as u16)).await?;
+                    let san = engine_move.to_san(game.board());
+                    game.make_move(engine_move)?;
+                    repo.save(&game)?;
+                    print!("{} ", san);
+                }
+                println!();
+                if let Some(reason) = game.end_reason() {
+                    println!("{}", reason);
+                }
+                println!("Total moves: {}", game.history().len());
+
+                if config.auto_show {
+                    let board_theme = if config.board_theme == "lichess" { None } else { Some(config.board_theme.clone()) };
+                    let _ = show_board(false, false, config.flip_perspective, config.show_coordinates, &repo, game.id(), &ImageRenderer::new(), theme_loader.load("lichess")?, board_theme);
+                }
+            }
+        }
         Cli::Move { mv } => {
             let game_id = find_active_game(&repo, &config)?;
+            let mut game = repo.find_by_id(&game_id)?.ok_or_else(|| anyhow::anyhow!("Game not found"))?;
+
+            // PvE: reject move if it's the engine's turn
+            if game.mode() == GameMode::Pve {
+                let side = game.board().side_to_move();
+                let player = game.player_color();
+                if side != player {
+                    anyhow::bail!("It's the engine's turn ({:?} to move). Wait for the engine.", side);
+                }
+            }
+
             let mut game = execute_move(mv.as_str(), &mut repo, &game_id)?;
 
             // Auto-show board after player's move
-            if config.auto_show && game.status() != GameStatus::Ongoing {
+            if config.auto_show {
                 let board_theme = if config.board_theme == "lichess" { None } else { Some(config.board_theme.clone()) };
                 let _ = show_board(false, false, config.flip_perspective, config.show_coordinates, &repo, &game_id, &ImageRenderer::new(), theme_loader.load("lichess")?, board_theme);
             }
@@ -190,12 +251,15 @@ async fn main() -> anyhow::Result<()> {
                 let engine_path = resolve_engine_path(None, &config)?;
                 let engine_impl = UciEngineImpl::new(&engine_path).await?;
                 let fen = game.board().to_fen();
-                let engine_move = engine_impl.calculate_best_move(&fen, config.default_depth).await?;
+                let engine_move = engine_impl.calculate_best_move(&fen, GoMode::Depth(config.default_depth as u16)).await?;
                 let san = engine_move.to_san(game.board());
                 game.make_move(engine_move)?;
                 repo.save(&game)?;
                 println!("Engine played: {}", san);
                 println!("Turn: {:?}", game.board().side_to_move());
+                if let Some(reason) = game.end_reason() {
+                    println!("{}", reason);
+                }
 
                 // Auto-show board after engine's move
                 if config.auto_show {
@@ -218,13 +282,27 @@ async fn main() -> anyhow::Result<()> {
             show_board(blind, flip, config.flip_perspective, config.show_coordinates, &repo, &game_id, &ImageRenderer::new(), theme_loader.load("lichess")?, board_theme)?
         }
         Cli::List { status } => list_games(status, &repo)?,
-        Cli::Analyze { depth, lines, engine } => {
-            let depth = depth.unwrap_or(20);
+        Cli::Analyze { depth, time, infinite, lines, engine } => {
             let lines = lines.unwrap_or(1);
+            let go_mode = if infinite {
+                GoMode::Infinite
+            } else if let Some(ms) = time {
+                GoMode::Movetime(ms)
+            } else {
+                GoMode::Depth(depth.unwrap_or(20) as u16)
+            };
             let game_id = find_current_game(&repo, &config)?;
             let engine_path = resolve_engine_path(engine.as_deref(), &config)?;
             let engine_impl = UciEngineImpl::new(&engine_path).await?;
-            execute_analyze(depth, lines, &repo, &game_id, &engine_impl).await?;
+            execute_analyze(go_mode, lines, &repo, &game_id, &engine_impl).await?;
+        }
+        Cli::Moves => {
+            let game_id = find_current_game(&repo, &config)?;
+            execute_moves(&repo, &game_id)?;
+        }
+        Cli::Undo { steps } => {
+            let game_id = find_current_game(&repo, &config)?;
+            execute_undo(&mut repo, &game_id, steps)?;
         }
         Cli::Resume { id } => resume_game(id, &repo, &mut config, &config_manager)?,
         Cli::Settings => execute_settings(&config_manager, &mut config)?,
