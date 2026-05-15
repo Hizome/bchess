@@ -30,16 +30,32 @@ impl SqliteRepository {
                 history TEXT NOT NULL,
                 position_history TEXT NOT NULL,
                 status TEXT NOT NULL,
+                initial_fen TEXT NOT NULL DEFAULT 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
             )",
             [],
         )
         .context("failed to create games table")?;
+        // Migrate: add initial_fen column for older databases
+        let col_exists: bool = conn
+            .query_row(
+                "SELECT 1 FROM pragma_table_info('games') WHERE name = 'initial_fen'",
+                [],
+                |_| Ok(true),
+            )
+            .unwrap_or(false);
+        if !col_exists {
+            conn.execute(
+                "ALTER TABLE games ADD COLUMN initial_fen TEXT NOT NULL DEFAULT 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'",
+                [],
+            )
+            .context("failed to add initial_fen column")?;
+        }
         Ok(())
     }
 
-    fn game_to_row(game: &Game) -> anyhow::Result<(String, String, String, String, String, String, String, String, String)> {
+    fn game_to_row(game: &Game) -> anyhow::Result<(String, String, String, String, String, String, String, String, String, String)> {
         let mode = match game.mode() {
             GameMode::Pvp => "Pvp",
             GameMode::Pve => "Pve",
@@ -73,6 +89,7 @@ impl SqliteRepository {
             history,
             position_history,
             status.to_string(),
+            game.initial_fen().to_string(),
             created_at,
             updated_at,
         ))
@@ -86,6 +103,7 @@ impl SqliteRepository {
         history: String,
         position_history: String,
         status: String,
+        initial_fen: String,
         created_at: String,
         updated_at: String,
     ) -> anyhow::Result<Game> {
@@ -129,6 +147,7 @@ impl SqliteRepository {
             history,
             position_history,
             status,
+            initial_fen,
             created_at,
             updated_at,
         ))
@@ -137,14 +156,14 @@ impl SqliteRepository {
 
 impl GameRepository for SqliteRepository {
     fn save(&self, game: &Game) -> anyhow::Result<()> {
-        let (id, mode, player_color, fen, history, position_history, status, created_at, updated_at) =
+        let (id, mode, player_color, fen, history, position_history, status, initial_fen, created_at, updated_at) =
             Self::game_to_row(game)?;
 
         let conn = self.conn.lock().unwrap();
         conn.execute(
-            "INSERT OR REPLACE INTO games (id, mode, player_color, fen, history, position_history, status, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-            params![id, mode, player_color, fen, history, position_history, status, created_at, updated_at],
+            "INSERT OR REPLACE INTO games (id, mode, player_color, fen, history, position_history, status, initial_fen, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            params![id, mode, player_color, fen, history, position_history, status, initial_fen, created_at, updated_at],
         )
         .context("failed to save game")?;
 
@@ -154,7 +173,7 @@ impl GameRepository for SqliteRepository {
     fn find_by_id(&self, id: &GameId) -> anyhow::Result<Option<Game>> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn
-            .prepare("SELECT id, mode, player_color, fen, history, position_history, status, created_at, updated_at FROM games WHERE id = ?1")
+            .prepare("SELECT id, mode, player_color, fen, history, position_history, status, initial_fen, created_at, updated_at FROM games WHERE id = ?1")
             .context("failed to prepare statement")?;
 
         let result = stmt.query_row(params![id.as_str()], |row| {
@@ -168,12 +187,13 @@ impl GameRepository for SqliteRepository {
                 row.get::<_, String>(6)?,
                 row.get::<_, String>(7)?,
                 row.get::<_, String>(8)?,
+                row.get::<_, String>(9)?,
             ))
         });
 
         match result {
-            Ok((id, mode, player_color, fen, history, position_history, status, created_at, updated_at)) => {
-                let game = Self::row_to_game(id, mode, player_color, fen, history, position_history, status, created_at, updated_at)?;
+            Ok((id, mode, player_color, fen, history, position_history, status, initial_fen, created_at, updated_at)) => {
+                let game = Self::row_to_game(id, mode, player_color, fen, history, position_history, status, initial_fen, created_at, updated_at)?;
                 Ok(Some(game))
             }
             Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
@@ -184,7 +204,7 @@ impl GameRepository for SqliteRepository {
     fn find_all(&self) -> anyhow::Result<Vec<Game>> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn
-            .prepare("SELECT id, mode, player_color, fen, history, position_history, status, created_at, updated_at FROM games")
+            .prepare("SELECT id, mode, player_color, fen, history, position_history, status, initial_fen, created_at, updated_at FROM games")
             .context("failed to prepare statement")?;
 
         let rows = stmt.query_map([], |row| {
@@ -198,15 +218,16 @@ impl GameRepository for SqliteRepository {
                 row.get::<_, String>(6)?,
                 row.get::<_, String>(7)?,
                 row.get::<_, String>(8)?,
+                row.get::<_, String>(9)?,
             ))
         })
         .context("failed to query games")?;
 
         let mut games = Vec::new();
         for row in rows {
-            let (id, mode, player_color, fen, history, position_history, status, created_at, updated_at) =
+            let (id, mode, player_color, fen, history, position_history, status, initial_fen, created_at, updated_at) =
                 row.context("failed to read game row")?;
-            let game = Self::row_to_game(id, mode, player_color, fen, history, position_history, status, created_at, updated_at)?;
+            let game = Self::row_to_game(id, mode, player_color, fen, history, position_history, status, initial_fen, created_at, updated_at)?;
             games.push(game);
         }
 

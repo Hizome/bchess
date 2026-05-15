@@ -13,6 +13,9 @@ pub enum Cli {
         /// Player color: white, black, random
         #[arg(short, long)]
         color: Option<String>,
+        /// Start from a custom FEN position
+        #[arg(short, long)]
+        fen: Option<String>,
     },
     /// Make a move in the current game
     #[command(visible_alias = "m")]
@@ -75,6 +78,45 @@ pub enum Cli {
         /// Number of moves to undo (PvP only)
         #[arg(short, long)]
         steps: Option<usize>,
+    },
+    /// Save current game to PGN file
+    #[command(visible_alias = "sv")]
+    Save {
+        /// Output file path
+        path: String,
+        /// White player name
+        #[arg(short, long)]
+        white: Option<String>,
+        /// Black player name
+        #[arg(short, long)]
+        black: Option<String>,
+        /// Event name
+        #[arg(short, long)]
+        event: Option<String>,
+    },
+    /// Load a game from PGN file
+    #[command(visible_alias = "ld")]
+    Load {
+        /// Input file path
+        path: String,
+        /// Game mode after loading: pvp, pve, eve
+        #[arg(short, long)]
+        mode: Option<String>,
+        /// Player color after loading
+        #[arg(short, long)]
+        color: Option<String>,
+    },
+    /// Start a new game from a custom FEN position
+    #[command(visible_alias = "su")]
+    Setup {
+        /// FEN string for the starting position
+        fen: String,
+        /// Game mode: pvp, pve, eve
+        #[arg(short, long)]
+        mode: Option<String>,
+        /// Player color: white, black, random
+        #[arg(short, long)]
+        color: Option<String>,
     },
     /// Open settings menu
     #[command(visible_alias = "st")]

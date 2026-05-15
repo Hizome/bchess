@@ -6,7 +6,7 @@ mod presentation;
 use std::path::PathBuf;
 use clap::Parser;
 use presentation::cli::Cli;
-use presentation::commands::{execute_new_game, execute_move, execute_show, execute_list, execute_analyze, execute_resume, execute_settings, execute_moves, execute_undo};
+use presentation::commands::{execute_new_game, execute_move, execute_show, execute_list, execute_analyze, execute_resume, execute_settings, execute_moves, execute_undo, execute_save, execute_load, execute_setup};
 use infrastructure::storage::SqliteRepository;
 use infrastructure::renderer::{ImageRenderer, ThemeLoader, BoardRenderer};
 use infrastructure::config::{Config, ConfigManager};
@@ -108,6 +108,30 @@ fn show_board<R: GameRepository>(
     Ok(())
 }
 
+fn parse_game_mode(s: &str) -> anyhow::Result<domain::game::GameMode> {
+    match s.to_lowercase().as_str() {
+        "pvp" => Ok(domain::game::GameMode::Pvp),
+        "pve" => Ok(domain::game::GameMode::Pve),
+        "eve" => Ok(domain::game::GameMode::Eve),
+        _ => anyhow::bail!("Invalid game mode: {}. Valid options are: pvp, pve, eve", s),
+    }
+}
+
+fn parse_color(s: &str) -> anyhow::Result<Color> {
+    match s.to_lowercase().as_str() {
+        "white" => Ok(Color::White),
+        "black" => Ok(Color::Black),
+        "random" => {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos();
+            Ok(if now % 2 == 0 { Color::White } else { Color::Black })
+        }
+        _ => anyhow::bail!("Invalid color: {}. Valid options are: white, black, random", s),
+    }
+}
+
 /// List games
 fn list_games<R: GameRepository>(
     status: Option<String>,
@@ -171,12 +195,25 @@ async fn main() -> anyhow::Result<()> {
     let mut repo = SqliteRepository::new(get_db_path())?;
     let theme_loader = ThemeLoader::new();
     use crate::domain::game::{GameMode, GameStatus};
-    let config_manager = ConfigManager::new();
+    let mut config_manager = ConfigManager::new();
     let mut config = config_manager.load()?;
 
     match cli {
-        Cli::New { mode, color } => {
-            let mut game = new_game(mode, color, &mut repo, &mut config, &config_manager)?;
+        Cli::New { mode, color, fen } => {
+            let mut game = if let Some(ref fen_str) = fen {
+                // Custom starting position via FEN
+                let game_mode = parse_game_mode(mode.as_deref().unwrap_or("pvp"))?;
+                let player_color = parse_color(color.as_deref().unwrap_or("white"))?;
+                let game = Game::from_fen(game_mode, player_color, fen_str.clone());
+                repo.save(&game)?;
+                config.current_game_id = Some(game.id().as_str().to_string());
+                config_manager.save(&config)?;
+                println!("Created new game from custom FEN: {}", game.id().as_str());
+                println!("Mode: {:?}, Playing as: {:?}", game.mode(), game.player_color());
+                game
+            } else {
+                new_game(mode, color, &mut repo, &mut config, &config_manager)?
+            };
 
             // PvE + Black: engine plays the opening move
             if game.mode() == GameMode::Pve && game.player_color() == Color::Black && game.status() == GameStatus::Ongoing {
@@ -303,6 +340,22 @@ async fn main() -> anyhow::Result<()> {
         Cli::Undo { steps } => {
             let game_id = find_current_game(&repo, &config)?;
             execute_undo(&mut repo, &game_id, steps)?;
+        }
+        Cli::Save { path, white, black, event } => {
+            let game_id = find_current_game(&repo, &config)?;
+            execute_save(&repo, &game_id, std::path::Path::new(&path), white.as_deref(), black.as_deref(), event.as_deref())?;
+        }
+        Cli::Load { path, mode, color } => {
+            let game_mode = mode.as_deref().map(parse_game_mode).transpose()?;
+            let player_color = color.as_deref().map(parse_color).transpose()?;
+            execute_load(&mut repo, &mut config, std::path::Path::new(&path), game_mode, player_color)?;
+            config_manager.save(&config)?;
+        }
+        Cli::Setup { fen, mode, color } => {
+            let game_mode = parse_game_mode(mode.as_deref().unwrap_or("pvp"))?;
+            let player_color = parse_color(color.as_deref().unwrap_or("white"))?;
+            execute_setup(&mut repo, &mut config, &fen, game_mode, player_color)?;
+            config_manager.save(&config)?;
         }
         Cli::Resume { id } => resume_game(id, &repo, &mut config, &config_manager)?,
         Cli::Settings => execute_settings(&config_manager, &mut config)?,

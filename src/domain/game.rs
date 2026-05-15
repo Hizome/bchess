@@ -76,20 +76,28 @@ pub struct Game {
     history: Vec<Move>,
     position_history: Vec<String>,  // FEN positions for repetition detection
     status: GameStatus,
+    initial_fen: String,  // Starting FEN for undo support
     created_at: std::time::SystemTime,
     updated_at: std::time::SystemTime,
 }
 
 impl Game {
     pub fn new(mode: GameMode, player_color: Color) -> Self {
+        Self::from_fen(mode, player_color, Board::starting().to_fen())
+    }
+
+    /// Create a game from a custom FEN (for freestyle / endgames)
+    pub fn from_fen(mode: GameMode, player_color: Color, fen: String) -> Self {
+        let board = Board::from_fen(&fen).unwrap_or_else(|_| Board::starting());
         Game {
             id: GameId::new(),
             mode,
             player_color,
-            board: Board::starting(),
+            board,
             history: Vec::new(),
             position_history: Vec::new(),
             status: GameStatus::Ongoing,
+            initial_fen: fen,
             created_at: std::time::SystemTime::now(),
             updated_at: std::time::SystemTime::now(),
         }
@@ -104,6 +112,7 @@ impl Game {
         history: Vec<Move>,
         position_history: Vec<String>,
         status: GameStatus,
+        initial_fen: String,
         created_at: std::time::SystemTime,
         updated_at: std::time::SystemTime,
     ) -> Self {
@@ -115,6 +124,7 @@ impl Game {
             history,
             position_history,
             status,
+            initial_fen,
             created_at,
             updated_at,
         }
@@ -146,6 +156,10 @@ impl Game {
 
     pub fn position_history(&self) -> &[String] {
         &self.position_history
+    }
+
+    pub fn initial_fen(&self) -> &str {
+        &self.initial_fen
     }
 
     pub fn created_at(&self) -> std::time::SystemTime {
@@ -326,8 +340,9 @@ impl Game {
         let remaining = self.history.len() - steps;
         let moves_to_replay: Vec<Move> = self.history[..remaining].iter().cloned().collect();
 
-        // Reset to starting position
-        self.board = Board::starting();
+        // Reset to initial position
+        self.board = Board::from_fen(&self.initial_fen)
+            .unwrap_or_else(|_| Board::starting());
         self.position_history.clear();
         self.status = GameStatus::Ongoing;
         self.history.clear();
@@ -390,6 +405,7 @@ mod tests {
             history: Vec::new(),
             position_history: Vec::new(),
             status: GameStatus::Ongoing,
+            initial_fen: Board::starting().to_fen(),
             created_at: game.created_at,
             updated_at: game.updated_at,
         };
@@ -418,6 +434,7 @@ mod tests {
             history: Vec::new(),
             position_history: Vec::new(),
             status: GameStatus::Ongoing,
+            initial_fen: Board::starting().to_fen(),
             created_at: game.created_at,
             updated_at: game.updated_at,
         };

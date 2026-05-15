@@ -1,7 +1,10 @@
 pub mod analyze;
+pub mod load;
 pub mod moves;
 pub mod new_game;
 pub mod make_move_cmd;
+pub mod save;
+pub mod setup;
 pub mod show;
 pub mod list;
 pub mod resume;
@@ -9,9 +12,12 @@ pub mod settings;
 pub mod undo;
 
 pub use analyze::execute_analyze;
+pub use load::execute_load;
 pub use moves::execute_moves;
 pub use new_game::execute_new_game;
 pub use make_move_cmd::execute_move;
+pub use save::execute_save;
+pub use setup::execute_setup;
 pub use show::execute_show;
 pub use list::execute_list;
 pub use resume::execute_resume;

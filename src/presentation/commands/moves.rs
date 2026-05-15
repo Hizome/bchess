@@ -14,7 +14,7 @@ pub fn execute_moves<R: GameRepository>(repo: &R, game_id: &GameId) -> anyhow::R
         return Ok(());
     }
 
-    let notation = format_moves(history, game.board().side_to_move());
+    let notation = format_moves(history, game.board().side_to_move(), game.initial_fen());
     println!("{}", notation);
 
     Ok(())
@@ -27,12 +27,12 @@ pub fn execute_moves<R: GameRepository>(repo: &R, game_id: &GameId) -> anyhow::R
 ///
 /// If `current_side` is provided, it is used to determine whether the
 /// sequence starts with a White or Black move.
-fn format_moves(moves: &[Move], current_side: Color) -> String {
+fn format_moves(moves: &[Move], current_side: Color, initial_fen: &str) -> String {
     // Reconstruct the board move-by-move to generate correct SAN
-    let mut board = Board::starting();
+    let mut board = Board::from_fen(initial_fen).unwrap_or_else(|_| Board::starting());
     let mut parts = Vec::new();
-    let mut move_num = 1;
-    let mut is_white = true; // games always start with White
+    let mut move_num = board.fullmove_number();
+    let mut is_white = board.side_to_move() == Color::White;
 
     for (i, mv) in moves.iter().enumerate() {
         let san = mv.to_san(&board);
@@ -70,7 +70,7 @@ mod tests {
 
     #[test]
     fn test_format_moves_empty() {
-        let result = format_moves(&[], Color::White);
+        let result = format_moves(&[], Color::White, Board::starting().to_fen().as_str());
         assert_eq!(result, "");
     }
 
@@ -79,7 +79,7 @@ mod tests {
         let moves = vec![
             Move::new(Square::new(File::E, Rank::Two), Square::new(File::E, Rank::Four), None),
         ];
-        let result = format_moves(&moves, Color::Black);
+        let result = format_moves(&moves, Color::Black, Board::starting().to_fen().as_str());
         assert_eq!(result, "1. e4");
     }
 
@@ -89,7 +89,7 @@ mod tests {
             Move::new(Square::new(File::E, Rank::Two), Square::new(File::E, Rank::Four), None),
             Move::new(Square::new(File::E, Rank::Seven), Square::new(File::E, Rank::Five), None),
         ];
-        let result = format_moves(&moves, Color::White);
+        let result = format_moves(&moves, Color::White, Board::starting().to_fen().as_str());
         assert_eq!(result, "1. e4 e5");
     }
 
@@ -101,7 +101,7 @@ mod tests {
             Move::new(Square::new(File::G, Rank::One), Square::new(File::F, Rank::Three), None),
         ];
         // After 3 half-moves, it's Black's turn
-        let result = format_moves(&moves, Color::Black);
+        let result = format_moves(&moves, Color::Black, Board::starting().to_fen().as_str());
         assert_eq!(result, "1. e4 e5 2. Nf3");
     }
 
@@ -114,7 +114,18 @@ mod tests {
         ];
         // After 3 half-moves: W-e4, B-e5, W-Nf3. Current side = Black.
         // The notation shows "2..." because it's Black's turn in move 2.
-        let result = format_moves(&moves, Color::Black);
+        let result = format_moves(&moves, Color::Black, Board::starting().to_fen().as_str());
         assert_eq!(result, "1. e4 e5 2. Nf3");
+    }
+
+    #[test]
+    fn test_format_moves_black_to_move() {
+        // FEN: Black to move after 1.e4
+        let fen = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1";
+        let moves = vec![
+            Move::new(Square::new(File::B, Rank::Eight), Square::new(File::C, Rank::Six), None),
+        ];
+        let result = format_moves(&moves, Color::White, fen);
+        assert_eq!(result, "1... Nc6");
     }
 }
